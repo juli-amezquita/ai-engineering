@@ -33,8 +33,8 @@ class EstimationResult:
 def estimate_from_draft(llm: DraftResult) -> EstimationResult:
     """La parte determinista: se puede probar sin llamar al modelo."""
     deadline = llm.inventory.deadline_weeks if llm.inventory is not None else None
-    pricing = price_project(build_plan(llm.draft, deadline_weeks=deadline))
     hours = inventory_hours(llm.inventory) if llm.inventory is not None else None
+    pricing = price_project(build_plan(llm.draft, deadline_weeks=deadline), breakdown=hours)
     return EstimationResult(
         internal_report=build_internal_report(
             pricing, scope_changes=llm.scope_changes, inventory=llm.inventory, breakdown=hours

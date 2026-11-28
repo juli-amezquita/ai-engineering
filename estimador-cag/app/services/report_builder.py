@@ -8,6 +8,14 @@
 Las cifras salen de app/services/pricing.py y los textos, del borrador del modelo.
 """
 
+from app.context.benchmarks import (
+    MIN_ANALYSIS_DESIGN_SHARE,
+    MIN_SCHEDULE_SHARE,
+    QSM_TYPICAL_FTE,
+    QSM_TYPICAL_MONTHS,
+    TYPICAL_GROWTH,
+)
+from app.context.catalog import PLATFORM_NAMES
 from app.context.cost_model import (
     COLLECTION_DAYS,
     CONTINGENCY_RATE,
@@ -27,7 +35,6 @@ from app.context.cost_model import (
     TARGET_NET_MARGIN,
     UNITED_STATES,
 )
-from app.context.catalog import PLATFORM_NAMES
 from app.schemas.inventory import ScopeInventory
 from app.services.catalog_hours import REVIEW, InventoryHours
 from app.services.formatting import hours, number, pct, rate, usd
@@ -148,6 +155,52 @@ def _deadline_lines(plan: ProjectPlan, inventory: ScopeInventory | None) -> list
     return lines
 
 
+def _industry_lines(pricing: ProjectPricing) -> list[str]:
+    """El cronograma, el análisis y diseño y el equipo frente a los datos de QSM."""
+    industry = pricing.industry
+    rows = [
+        (
+            "Duración",
+            f"{industry.weeks} semanas",
+            (
+                f"unas {industry.reference_weeks:.0f} semanas para este esfuerzo; por debajo de "
+                f"{industry.minimum_weeks:.0f} ({pct(MIN_SCHEDULE_SHARE, 0)}), comprimido"
+            ),
+        ),
+    ]
+    if industry.analysis_design_share is not None:
+        rows.append((
+            "Análisis y diseño",
+            f"{pct(industry.analysis_design_share)} del esfuerzo",
+            f"al menos un {pct(MIN_ANALYSIS_DESIGN_SHARE, 0)}",
+        ))
+    rows.append((
+        "Equipo a tiempo completo",
+        f"{industry.average_fte:.1f} de media; {industry.peak_fte:.1f} en la semana de más carga",
+        f"unas {industry.reference_fte:.1f} personas para este esfuerzo",
+    ))
+    if industry.discovery_hours:
+        compared = f"sin las {hours(industry.discovery_hours)} del descubrimiento, que QSM no cuenta"
+    else:
+        compared = "con todas sus horas, porque sin inventario de alcance no se puede separar el descubrimiento"
+    lines = [
+        "### Frente a proyectos terminados (QSM)",
+        "",
+        "| Indicador | Esta estimación | Referencia |",
+        "|---|---|---|",
+        *(f"| {label} | {value} | {reference} |" for label, value, reference in rows),
+        "",
+        (
+            f"La referencia es la mediana de QSM (proyectos terminados desde 2010, sobre todo de sistemas de "
+            f"negocio: {QSM_TYPICAL_MONTHS} meses con {QSM_TYPICAL_FTE} personas), ajustada a las "
+            f"{hours(industry.hours)} horas de esta estimación, {compared}. Los avisos están en los controles de "
+            "coherencia (sección 17)."
+        ),
+        "",
+    ]
+    return lines
+
+
 def build_internal_report(
     pricing: ProjectPricing,
     scope_changes: str | None = None,
@@ -230,6 +283,7 @@ def build_internal_report(
         add(f"- {line}")
     if deadline or plan.adjustments:
         add("")
+    w.extend(_industry_lines(pricing))
 
     # 4. Tareas
     add("## 4. Desglose de tareas")
@@ -385,6 +439,13 @@ def build_internal_report(
     add(
         f"Si las horas superan el presupuesto en más de un {pct(pricing.overrun_to_margin_20)}, el margen baja del 20 %; con un "
         f"{pct(pricing.overrun_to_break_even)} más, la utilidad llega a cero."
+    )
+    add("")
+    add(
+        f"El crecimiento típico es el que mide QSM en proyectos terminados: de media, el alcance crece un "
+        f"{pct(TYPICAL_GROWTH['alcance'], 0)}, el esfuerzo un {pct(TYPICAL_GROWTH['esfuerzo'], 0)} y el plazo un "
+        f"{pct(TYPICAL_GROWTH['plazo'], 0)}. Los imprevistos cubren un {pct(CONTINGENCY_RATE, 0)} de las horas; con ese "
+        f"crecimiento, el cronograma pasaría de {duration} a unas {pricing.industry.growth_weeks:.0f} semanas."
     )
     add("")
 

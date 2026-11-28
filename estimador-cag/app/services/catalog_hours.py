@@ -33,6 +33,9 @@ from app.schemas.inventory import Requirement, ScopeInventory
 
 PROJECT, CATALOG, REVIEW, OVERHEAD = "proyecto", "catálogo", "a revisar", "transversal"
 OVERHEAD_NAME = "Gestión, liderazgo técnico, QA y lanzamiento"
+DISCOVERY_NAME = "Descubrimiento"
+SETUP_NAME = "Configuración, arquitectura y lanzamiento"
+DESIGN_NAME = "Diseño de la interfaz"
 
 
 @dataclass(frozen=True)
@@ -146,17 +149,16 @@ def agreed(requirements: Iterable[Requirement]) -> list[Requirement]:
 def inventory_hours(inventory: ScopeInventory) -> InventoryHours:
     platform = inventory.platform
     lines = [
-        HoursLine(PROJECT, "Descubrimiento", distribute(DISCOVERY_HOURS, DISCOVERY_SPLIT, platform),
+        HoursLine(PROJECT, DISCOVERY_NAME, distribute(DISCOVERY_HOURS, DISCOVERY_SPLIT, platform),
                   "UpBusinessCo: 1 semana con producto, diseño y desarrollo"),
-        HoursLine(PROJECT, "Configuración, arquitectura y lanzamiento",
-                  distribute(SETUP_HOURS[platform], SETUP_SPLIT, platform),
+        HoursLine(PROJECT, SETUP_NAME, distribute(SETUP_HOURS[platform], SETUP_SPLIT, platform),
                   f"Innovation Insight: {SETUP_HOURS[platform]} h en {platform}; reparto ISBSG"),
-        HoursLine(PROJECT, "Diseño de la interfaz", {"Diseño UX/UI": DESIGN_HOURS[platform]},
+        HoursLine(PROJECT, DESIGN_NAME, {"Diseño UX/UI": DESIGN_HOURS[platform]},
                   f"Innovation Insight: diseño personalizado, {DESIGN_HOURS[platform]} h en {platform}"),
     ]
     lines += [_requirement_line(requirement, platform) for requirement in agreed(inventory.requirements)]
 
-    built = sum(line.total for line in lines if line.name != "Descubrimiento")
+    built = sum(line.total for line in lines if line.name != DISCOVERY_NAME)
     overhead = built * OVERHEAD_RATE
     lines.append(
         HoursLine(OVERHEAD, OVERHEAD_NAME, distribute(overhead, OVERHEAD_SPLIT, platform),

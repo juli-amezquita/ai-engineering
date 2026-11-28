@@ -12,12 +12,22 @@ La propuesta al cliente reparte esos mismos honorarios sin mostrar costos ni má
   marketing) van en una sola línea, con el mismo recargo y los mismos imprevistos;
 - el recargo de rentabilidad es el que hace que todo sume exactamente los honorarios;
 - los gastos reembolsables van aparte, a coste.
+
+Los controles también comparan la estimación con los datos de la industria
+(app/services/industry.py): si el cronograma queda comprimido frente a lo que dura un proyecto
+típico con ese esfuerzo y si el esfuerzo en análisis y diseño llega al 20 %. La sensibilidad
+incluye el crecimiento típico del esfuerzo según QSM. Nada de eso cambia el precio.
 """
 
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
+from app.context.benchmarks import (
+    MIN_ANALYSIS_DESIGN_SHARE,
+    MIN_SCHEDULE_SHARE,
+    TYPICAL_GROWTH,
+)
 from app.context.cost_model import (
     CA_SCORP_TAX_RATE,
     COLLECTION_DAYS,
@@ -44,7 +54,9 @@ from app.context.cost_model import (
     round_usd,
     solve_fees,
 )
+from app.services.catalog_hours import InventoryHours
 from app.services.formatting import pct
+from app.services.industry import IndustryComparison, compare_with_industry
 from app.services.planning import ProjectPlan
 
 NEGOTIATION_MARGINS = (0.25, 0.20, 0.10, 0.0)  # por debajo del objetivo
@@ -167,6 +179,7 @@ class ProjectPricing:
     sensitivity: tuple[Scenario, ...]
     overrun_to_margin_20: float  # sobrecosto de horas que deja el margen en el 20 %
     overrun_to_break_even: float  # sobrecosto de horas que deja la utilidad en cero
+    industry: IndustryComparison  # la comparación con los datos de QSM
     checks: tuple[Check, ...]
 
     @property
@@ -288,6 +301,44 @@ def _overrun_for_margin(statement: IncomeStatement, margin: float) -> float:
     return factor - 1
 
 
+def _industry_checks(industry: IndustryComparison) -> list[Check]:
+    """El cronograma y el análisis y diseño frente a los datos de QSM."""
+    checks: list[Check] = []
+    reference = (
+        f"con este esfuerzo, un proyecto típico dura unas {industry.reference_weeks:.0f} semanas según QSM, y "
+        f"por debajo de {industry.minimum_weeks:.0f} (el {pct(MIN_SCHEDULE_SHARE, 0)}) el calendario queda comprimido"
+    )
+    if industry.deadline_below_minimum:
+        result = "todavía comprimido" if industry.compressed else "sin comprimir porque Python lo alargó para que el equipo cupiera"
+        checks.append(Check(WARNING, (
+            f"El plazo que pidió el cliente, {industry.deadline_weeks} semanas, es demasiado corto: {reference}. "
+            "Acortar un proyecto con más gente sube el costo y los defectos más de lo que ahorra en tiempo; "
+            f"conviene negociar el plazo o el alcance. El cronograma quedó en {industry.weeks} semanas, {result}."
+        )))
+    elif industry.compressed:
+        checks.append(Check(WARNING, (
+            f"El cronograma de {industry.weeks} semanas está comprimido: {reference}. Revisa si el equipo puede "
+            "sostenerlo o alarga las etapas."
+        )))
+    else:
+        checks.append(Check(OK, (
+            f"El cronograma de {industry.weeks} semanas no está comprimido: {reference}."
+        )))
+    share = industry.analysis_design_share
+    if share is not None and share < MIN_ANALYSIS_DESIGN_SHARE:
+        checks.append(Check(WARNING, (
+            f"Solo un {pct(share)} del esfuerzo va a análisis y diseño (descubrimiento, diseño de la interfaz y "
+            f"arquitectura). Según QSM, los proyectos que le dedican al menos un {pct(MIN_ANALYSIS_DESIGN_SHARE, 0)} "
+            "terminan antes, cuestan menos y tienen menos defectos."
+        )))
+    elif share is not None:
+        checks.append(Check(OK, (
+            f"Un {pct(share)} del esfuerzo va a análisis y diseño, al menos el "
+            f"{pct(MIN_ANALYSIS_DESIGN_SHARE, 0)} que recomienda QSM."
+        )))
+    return checks
+
+
 def _checks(pricing: "ProjectPricing") -> tuple[Check, ...]:
     plan, statement = pricing.plan, pricing.statement
     checks: list[Check] = []
@@ -327,6 +378,7 @@ def _checks(pricing: "ProjectPricing") -> tuple[Check, ...]:
             "profesional por perfil, el equipo no cabe en el plazo. Antes de enviar la propuesta, habla con el "
             "cliente del plazo o del alcance."
         )))
+    checks.extend(_industry_checks(pricing.industry))
     open_questions = len(plan.draft.open_scope_questions)
     if open_questions:
         if open_questions == 1:
@@ -368,8 +420,12 @@ def _checks(pricing: "ProjectPricing") -> tuple[Check, ...]:
     return tuple(checks)
 
 
-def price_project(plan: ProjectPlan) -> ProjectPricing:
-    """Valora el proyecto planificado: costos, precio, propuesta, caja, sensibilidad y controles."""
+def price_project(plan: ProjectPlan, breakdown: InventoryHours | None = None) -> ProjectPricing:
+    """Valora el proyecto planificado: costos, precio, propuesta, caja, sensibilidad y controles.
+
+    Con `breakdown` (las horas del inventario de alcance), la comparación con QSM deja fuera el
+    descubrimiento y mide el esfuerzo en análisis y diseño.
+    """
     roles = [ROLES[name] for name in plan.base_hours_by_role]
     total_hours = {role.name: _total_hours(plan.base_hours_by_role[role.name]) for role in roles}
     labor_costs = {role.name: round_usd(total_hours[role.name] * role.cost_per_hour) for role in roles}
@@ -410,9 +466,11 @@ def price_project(plan: ProjectPlan) -> ProjectPricing:
         margin_fees = round_usd(solve_fees(cost_before_marketing, expenses, margin))
         negotiation.append(NegotiationRow(margin, margin_fees, margin_fees + expenses, 1 - (margin_fees + expenses) / statement.price))
     sensitivity = []
+    growth = TYPICAL_GROWTH["esfuerzo"]
     for label, factor_hours in (
         ("Sin usar los imprevistos", 1 / (1 + CONTINGENCY_RATE)),
         ("Presupuesto, con todos los imprevistos", 1.0),
+        (f"Crecimiento típico (QSM): un {pct(growth, 0)} más que las horas base", (1 + growth) / (1 + CONTINGENCY_RATE)),
         ("Un 10 % más de horas que el presupuesto", 1.1),
         ("Un 20 % más de horas que el presupuesto", 1.2),
     ):
@@ -437,6 +495,7 @@ def price_project(plan: ProjectPlan) -> ProjectPricing:
         sensitivity=tuple(sensitivity),
         overrun_to_margin_20=_overrun_for_margin(statement, 0.20),
         overrun_to_break_even=_overrun_for_margin(statement, 0.0),
+        industry=compare_with_industry(plan, breakdown),
         checks=(),
     )
     return replace(pricing, checks=_checks(pricing))
