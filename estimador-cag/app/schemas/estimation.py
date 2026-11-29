@@ -79,7 +79,10 @@ class EstimateSummary(BaseModel):
     net_margin: float = Field(description="Utilidad neta después de impuestos ÷ precio")
     max_cash_needed_usd: int = Field(description="Caja máxima que la consultora adelanta")
     schedule_adjustments: list[str] = Field(
-        description="Etapas que Python alargó para que nadie pase del 100 % de dedicación"
+        description=(
+            "Semanas que Python movió entre etapas para cumplir el plazo, y etapas que alargó, para "
+            "que nadie pase del 100 % de dedicación"
+        )
     )
     open_scope_questions: list[str] = Field(
         description="Puntos del alcance que la reunión dejó sin decidir: no están estimados"

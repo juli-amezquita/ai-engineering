@@ -4,6 +4,10 @@ Manda la misma transcripción varias veces al modelo real, guarda cada borrador 
 cambian las cifras que Python calcula con ellos: horas base, precio, semanas, horas de cada perfil
 y los puntos de alcance que quedan por confirmar.
 
+Con el inventario, cada estimación también se compara con los datos de QSM, como en el informe
+interno: la duración de referencia, si el cronograma queda comprimido, la parte del esfuerzo que
+va a análisis y diseño y los avisos que verá la consultora.
+
 Mide cualquiera de los dos recorridos, con `--pipeline`:
 - inventario (el del servicio): el inventario de alcance, las horas del catálogo y el plan, en dos
   llamadas (app/services/plan_service.py);
@@ -20,8 +24,9 @@ que no se ejecuta en los tests ni en el pipeline: se lanza a mano desde estimado
     uv run python -m evals.consistency report evals/resultados/<carpeta> [<otra carpeta> ...]
 
 `run` guarda en evals/resultados/<fecha>_<etiqueta>/ un JSON por llamada, la configuración y el
-informe. `report` vuelve a calcular el informe con los borradores guardados, sin llamar al modelo;
-con varias carpetas, las compara.
+informe. `report` vuelve a calcular el informe con los borradores guardados y el código actual, sin
+llamar al modelo. Con varias carpetas solo las compara: no reescribe sus informes, que quedan como
+los dio el código de su día.
 
 La carpeta guarda los borradores, que no llevan nombres (lo exigen las reglas del prompt), y una
 huella de la transcripción, nunca su texto.
@@ -46,14 +51,16 @@ import anthropic
 from pydantic import ValidationError
 
 from app.config import get_settings
+from app.context.benchmarks import MIN_ANALYSIS_DESIGN_SHARE
 from app.schemas.draft import EstimationDraft
-from app.schemas.inventory import Deadline
+from app.schemas.inventory import Deadline, ScopeInventory
+from app.services.catalog_hours import inventory_hours
 from app.services.formatting import number, pct
 from app.services.inventory_service import get_inventory_prompt
 from app.services.llm_service import DraftResult, generate_draft, get_system_prompt
 from app.services.plan_service import generate_draft_from_inventory, get_plan_prompt
 from app.services.planning import build_plan
-from app.services.pricing import price_project
+from app.services.pricing import WARNING, price_project
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = Path(__file__).resolve().parent / "resultados"
@@ -211,6 +218,15 @@ class RunMetrics:
     hours_by_role: dict[str, int]
     open_scope_questions: tuple[str, ...]
     adjustments: int  # etapas que Python alargó porque alguien no cabía
+    moved_weeks: bool  # si Python movió semanas entre etapas para cumplir el plazo
+    reference_weeks: float  # lo que dura un proyecto típico de QSM con ese esfuerzo
+    minimum_weeks: float  # por debajo, el cronograma queda comprimido
+    compressed: bool
+    deadline_below_minimum: bool  # el plazo del cliente es más corto que el mínimo
+    analysis_design_share: float | None  # None sin inventario de alcance
+    average_fte: float
+    peak_fte: float
+    warnings: tuple[str, ...]  # los avisos del informe interno
     cost_usd: float | None = None
     latency_ms: int = 0
 
@@ -220,11 +236,15 @@ def measure(
     draft: EstimationDraft,
     *,
     deadline_weeks: int | None = None,
+    inventory: ScopeInventory | None = None,
     cost_usd: float | None = None,
     latency_ms: int = 0,
 ) -> RunMetrics:
-    pricing = price_project(build_plan(draft, deadline_weeks=deadline_weeks))
-    plan = pricing.plan
+    """Con el inventario, el precio se calcula como en el servicio: con el desglose de horas, que
+    deja fuera el descubrimiento al comparar con QSM y permite medir el análisis y diseño."""
+    breakdown = inventory_hours(inventory) if inventory is not None else None
+    pricing = price_project(build_plan(draft, deadline_weeks=deadline_weeks), breakdown=breakdown)
+    plan, industry = pricing.plan, pricing.industry
     return RunMetrics(
         run=run,
         base_hours=pricing.base_hours,
@@ -236,6 +256,15 @@ def measure(
         hours_by_role=dict(plan.base_hours_by_role),
         open_scope_questions=tuple(draft.open_scope_questions),
         adjustments=len(plan.adjustments),
+        moved_weeks=plan.moved_weeks is not None,
+        reference_weeks=industry.reference_weeks,
+        minimum_weeks=industry.minimum_weeks,
+        compressed=industry.compressed,
+        deadline_below_minimum=industry.deadline_below_minimum,
+        analysis_design_share=industry.analysis_design_share,
+        average_fte=industry.average_fte,
+        peak_fte=industry.peak_fte,
+        warnings=tuple(check.text for check in pricing.checks if check.status == WARNING),
         cost_usd=cost_usd,
         latency_ms=latency_ms,
     )
@@ -321,6 +350,16 @@ class Summary:
         """Las horas del perfil en cada llamada; si no aparece en una, cuenta como 0."""
         return Spread(tuple(metrics.hours_by_role.get(role, 0) for metrics in self.metrics))
 
+    def count(self, flag: Callable[[RunMetrics], bool]) -> int:
+        """Cuántas llamadas cumplen una condición, por ejemplo tener el cronograma comprimido."""
+        return sum(1 for metrics in self.metrics if flag(metrics))
+
+    @property
+    def analysis_design(self) -> Spread | None:
+        """La parte del esfuerzo en análisis y diseño, en las llamadas que traen inventario."""
+        shares = tuple(m.analysis_design_share for m in self.metrics if m.analysis_design_share is not None)
+        return Spread(shares) if shares else None
+
     def role_presence(self, role: str) -> int:
         return sum(1 for metrics in self.metrics if metrics.hours_by_role.get(role, 0) > 0)
 
@@ -348,8 +387,37 @@ class Summary:
                 role: {"llamadas": self.role_presence(role), **self.role_spread(role).as_dict()}
                 for role in self.roles
             },
+            "qsm": {
+                "semanas_de_referencia": self.spread("reference_weeks").as_dict(),
+                "comprimidas": self.count(lambda m: m.compressed),
+                "plazo_por_debajo_del_minimo": self.count(lambda m: m.deadline_below_minimum),
+                "analisis_y_diseno": self.analysis_design.as_dict() if self.analysis_design else None,
+                "analisis_y_diseno_bajo": self.count(_low_analysis_design),
+            }
+            if self.metrics
+            else {},
+            "avisos_por_llamada": [len(m.warnings) for m in self.metrics],
             "costo_total_usd": self.total_cost_usd,
         }
+
+
+def _low_analysis_design(metrics: RunMetrics) -> bool:
+    share = metrics.analysis_design_share
+    return share is not None and share < MIN_ANALYSIS_DESIGN_SHARE
+
+
+def _saved_inventory(record: dict) -> tuple[ScopeInventory | None, int | None]:
+    """El inventario guardado y el plazo que trae. Los inventarios de antes del 25 de noviembre no
+    encajan con el esquema actual: se mide sin desglose y con el plazo, si lo traen."""
+    saved = record.get("inventory") or {}
+    try:
+        inventory = ScopeInventory.model_validate(saved) if saved else None
+    except ValidationError:
+        inventory = None
+    if inventory is not None:
+        return inventory, inventory.deadline_weeks
+    deadline = saved.get("deadline")
+    return None, Deadline.model_validate(deadline).weeks if deadline else None
 
 
 def load_summary(folder: Path) -> Summary:
@@ -366,12 +434,13 @@ def load_summary(folder: Path) -> Summary:
         try:
             draft = EstimationDraft.model_validate(record["draft"])
             # Los resultados anteriores al plazo no lo traen en el inventario: se miden sin plazo.
-            deadline = (record.get("inventory") or {}).get("deadline")
+            inventory, deadline = _saved_inventory(record)
             metrics.append(
                 measure(
                     record["run"],
                     draft,
-                    deadline_weeks=Deadline.model_validate(deadline).weeks if deadline else None,
+                    deadline_weeks=deadline,
+                    inventory=inventory,
                     cost_usd=record.get("estimated_cost_usd"),
                     latency_ms=record.get("latency_ms", 0),
                 )
@@ -395,8 +464,8 @@ def _num(value: float) -> str:
     return number(round(value))
 
 
-def _pct(value: float | None) -> str:
-    return "—" if value is None else pct(value, 0)
+def _pct(value: float | None, decimals: int = 0) -> str:
+    return "—" if value is None else pct(value, decimals)
 
 
 def render_report(summary: Summary) -> str:
@@ -456,15 +525,16 @@ def render_report(summary: Summary) -> str:
         "",
         "## Cada llamada",
         "",
-        "| Llamada | Horas base | Precio (USD) | Semanas (propuestas) | Plazo pedido | Tareas | Puntos por confirmar | Etapas alargadas por Python |",
-        "|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Llamada | Horas base | Precio (USD) | Semanas (propuestas) | Plazo pedido | Tareas | Puntos por confirmar | Semanas movidas por Python | Etapas alargadas por Python |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for metrics in summary.metrics:
         lines.append(
             f"| {metrics.run} | {number(metrics.base_hours)} | {number(metrics.price)} | "
             f"{metrics.weeks} ({metrics.proposed_weeks}) | {metrics.requested_weeks or '—'} | {metrics.tasks} | "
-            f"{len(metrics.open_scope_questions)} | {metrics.adjustments} |"
+            f"{len(metrics.open_scope_questions)} | {'sí' if metrics.moved_weeks else 'no'} | {metrics.adjustments} |"
         )
+    lines += ["", *_industry_section(summary)]
     lines += [
         "",
         "## Puntos de alcance por confirmar",
@@ -479,6 +549,37 @@ def render_report(summary: Summary) -> str:
         lines += [f"- {question}" for question in metrics.open_scope_questions] or ["- Ninguno"]
         lines.append("")
     return "\n".join(lines + _failures(summary))
+
+
+def _industry_section(summary: Summary) -> list[str]:
+    """Cada llamada frente a los datos de QSM, con los mismos cálculos que el informe interno."""
+    total = len(summary.metrics)
+    lines = [
+        "## Frente a proyectos terminados (QSM)",
+        "",
+        (
+            "La referencia es lo que dura, según QSM, un proyecto típico con el mismo esfuerzo, sin el "
+            "descubrimiento; por debajo del mínimo (el 75 %) el cronograma queda comprimido. El análisis y "
+            f"diseño sale del inventario de alcance, y QSM recomienda al menos un {pct(MIN_ANALYSIS_DESIGN_SHARE, 0)}. "
+            "Los avisos son los del informe interno de la consultora."
+        ),
+        "",
+        f"- Cronograma comprimido: {summary.count(lambda m: m.compressed)} de {total} llamadas.",
+        f"- Plazo del cliente por debajo del mínimo: {summary.count(lambda m: m.deadline_below_minimum)} de {total}.",
+        (
+            f"- Análisis y diseño por debajo del {pct(MIN_ANALYSIS_DESIGN_SHARE, 0)}: "
+            f"{summary.count(_low_analysis_design)} de {total}."
+        ),
+        "",
+        "| Llamada | Semanas | Referencia QSM | Mínimo | Análisis y diseño | Equipo medio | Equipo pico | Avisos |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for m in summary.metrics:
+        lines.append(
+            f"| {m.run} | {m.weeks} | {m.reference_weeks:.1f} | {m.minimum_weeks:.1f} | "
+            f"{_pct(m.analysis_design_share, 1)} | {m.average_fte:.1f} | {m.peak_fte:.1f} | {len(m.warnings)} |"
+        )
+    return lines
 
 
 def _failures(summary: Summary) -> list[str]:
@@ -516,19 +617,30 @@ def render_comparison(summaries: list[Summary]) -> str:
         row(f"{name}: mediana", figure_cell(figure, "median"))
         row(f"{name}: amplitud", figure_cell(figure, "amplitude"))
         row(f"{name}: CV", figure_cell(figure, "cv"))
-    row("Perfiles que no salen en todas las llamadas", lambda s: str(len(s.partial_roles)))
+    row("Cronogramas con semanas movidas por Python", lambda s: f"{s.count(lambda m: m.moved_weeks)} de {len(s.metrics)}")
+    row("Cronogramas alargados por Python", lambda s: f"{s.count(lambda m: m.adjustments > 0)} de {len(s.metrics)}")
+    row("Referencia QSM (semanas): mediana", lambda s: f"{s.spread('reference_weeks').median:.1f}" if s.metrics else "—")
+    row("Cronograma comprimido", lambda s: f"{s.count(lambda m: m.compressed)} de {len(s.metrics)}")
     row(
-        "Puntos por confirmar por llamada",
-        lambda s: "—" if not s.metrics else "{}-{}".format(
-            min(len(m.open_scope_questions) for m in s.metrics),
-            max(len(m.open_scope_questions) for m in s.metrics),
-        ),
+        "Análisis y diseño: mediana",
+        lambda s: _pct(s.analysis_design.median, 1) if s.analysis_design else "—",
     )
+    row(
+        f"Análisis y diseño por debajo del {pct(MIN_ANALYSIS_DESIGN_SHARE, 0)}",
+        lambda s: f"{s.count(_low_analysis_design)} de {len(s.metrics)}" if s.analysis_design else "—",
+    )
+    row("Avisos del informe por llamada", lambda s: _range([len(m.warnings) for m in s.metrics]))
+    row("Perfiles que no salen en todas las llamadas", lambda s: str(len(s.partial_roles)))
+    row("Puntos por confirmar por llamada", lambda s: _range([len(m.open_scope_questions) for m in s.metrics]))
     row(
         "Costo de las llamadas",
         lambda s: "—" if s.total_cost_usd is None else f"{s.total_cost_usd:.4f} USD",
     )
     return "\n".join(lines + [""])
+
+
+def _range(values: list[int]) -> str:
+    return f"{min(values)}-{max(values)}" if values else "—"
 
 
 def write_report(folder: Path, summary: Summary) -> str:
@@ -623,15 +735,11 @@ def command_report(args: argparse.Namespace) -> int:
     if missing:
         print(f"No existe la carpeta: {', '.join(map(str, missing))}", file=sys.stderr)
         return 2
-    summaries = []
-    for folder in args.folders:
-        summary = load_summary(folder)
-        summaries.append(summary)
-        report = write_report(folder, summary)
-        if len(args.folders) == 1:
-            print(report)
-    if len(summaries) > 1:
-        print(render_comparison(summaries))
+    if len(args.folders) == 1:
+        (folder,) = args.folders
+        print(write_report(folder, load_summary(folder)))
+    else:
+        print(render_comparison([load_summary(folder) for folder in args.folders]))
     return 0
 
 
@@ -654,7 +762,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     run.set_defaults(handler=command_run)
 
-    report = commands.add_parser("report", help="recalcula el informe de una o varias carpetas, sin llamar al modelo")
+    report = commands.add_parser(
+        "report", help="recalcula el informe de una carpeta, o compara varias, sin llamar al modelo",
+    )
     report.add_argument("folders", type=Path, nargs="+", help="carpetas de evals/resultados/")
     report.set_defaults(handler=command_report)
 

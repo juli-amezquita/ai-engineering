@@ -73,7 +73,7 @@ def _to_response(result: EstimationResult) -> EstimateResponse:
             blended_rate_usd=pricing.rate,
             net_margin=round(statement.net_margin, 4),
             max_cash_needed_usd=pricing.max_cash_needed,
-            schedule_adjustments=list(pricing.plan.adjustments),
+            schedule_adjustments=list(pricing.plan.schedule_changes),
             open_scope_questions=list(llm.draft.open_scope_questions),
             warnings=[check.text for check in pricing.checks if check.status == WARNING],
             review_hours=result.hours.hours_of(REVIEW) if result.hours else None,

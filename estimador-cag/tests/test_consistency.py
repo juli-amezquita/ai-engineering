@@ -6,6 +6,7 @@ import json
 import pytest
 
 from app.context.examples import ESTIMATION_EXAMPLES
+from app.services.catalog_hours import inventory_hours
 from app.services.llm_service import CallUsage, DraftResult, EstimationError
 from app.services.planning import build_plan
 from app.services.pricing import price_project
@@ -67,6 +68,20 @@ def test_measure_uses_the_service_calculations():
     assert metrics.weeks == pricing.plan.duration_weeks
     assert metrics.hours_by_role == pricing.plan.base_hours_by_role
     assert metrics.open_scope_questions == tuple(DRAFTS[0].open_scope_questions)
+    assert metrics.analysis_design_share is None  # sin inventario no se puede medir
+    assert metrics.warnings == tuple(check.text for check in pricing.checks if check.status == "warning")
+
+
+def test_with_the_inventory_it_compares_with_qsm_like_the_service():
+    example = ESTIMATION_EXAMPLES[0]
+    hours = inventory_hours(example.inventory)
+    industry = price_project(build_plan(example.draft), breakdown=hours).industry
+    metrics = measure(1, example.draft, inventory=example.inventory)
+    assert metrics.reference_weeks == pytest.approx(industry.reference_weeks)
+    assert metrics.analysis_design_share == pytest.approx(industry.analysis_design_share)
+    assert (metrics.compressed, metrics.deadline_below_minimum) == (False, False)
+    # sin el desglose, el descubrimiento cuenta y la referencia sale más larga
+    assert measure(1, example.draft).reference_weeks > metrics.reference_weeks
 
 
 def test_every_call_is_saved_and_the_first_goes_alone(tmp_path):
@@ -127,6 +142,9 @@ def test_comparison(tmp_path):
     comparison = render_comparison([load_summary(base), load_summary(change)])
     assert "| | base | inventario |" in comparison
     assert "| Horas base: CV |" in comparison and "| Llamadas válidas | 3 de 4 | 3 de 4 |" in comparison
+    assert "| Cronograma comprimido | 0 de 3 | 0 de 3 |" in comparison
+    assert "| Cronogramas con semanas movidas por Python | 0 de 3 | 0 de 3 |" in comparison
+    assert "| Análisis y diseño: mediana | — | — |" in comparison  # los borradores no traen inventario
 
 
 def test_run_command(tmp_path, monkeypatch, capsys):
@@ -164,6 +182,19 @@ def test_report_command_recalculates_without_calling_the_model(tmp_path, capsys)
     assert "# Consistencia:" in capsys.readouterr().out
 
 
+def test_comparing_folders_does_not_rewrite_their_reports(tmp_path, capsys):
+    folders = [tmp_path / "antes", tmp_path / "despues"]
+    for folder in folders:
+        folder.mkdir()
+        run_into(folder)
+        (folder / "informe.md").write_text("El informe de su día", encoding="utf-8")
+    assert consistency.main(["report", *map(str, folders)]) == 0
+    assert "# Comparación de consistencia" in capsys.readouterr().out
+    for folder in folders:
+        assert (folder / "informe.md").read_text(encoding="utf-8") == "El informe de su día"
+        assert not (folder / "resumen.json").exists()
+
+
 def test_the_deadline_comes_from_the_saved_inventory(tmp_path):
     from .test_inventory import SAMPLE
 
@@ -177,7 +208,10 @@ def test_the_deadline_comes_from_the_saved_inventory(tmp_path):
     assert [m.requested_weeks for m in summary.metrics] == [17, 17]
     # 19 y 24 semanas propuestas: ajustadas a 17, Python las alarga para que el equipo quepa
     assert [m.weeks for m in summary.metrics] == [19, 23]
-    assert "| 19 (19) | 17 |" in render_report(summary)
+    report = render_report(summary)
+    assert "| 19 (19) | 17 |" in report
+    assert "## Frente a proyectos terminados (QSM)" in report
+    assert summary.analysis_design is not None  # con el inventario guardado sí se mide
 
     # Un resultado anterior al plazo se vuelve a medir sin plazo
     path = tmp_path / "llamada_01.json"
@@ -185,3 +219,9 @@ def test_the_deadline_comes_from_the_saved_inventory(tmp_path):
     del record["inventory"]["deadline"]
     path.write_text(json.dumps(record), encoding="utf-8")
     assert load_summary(tmp_path).metrics[0].requested_weeks is None
+
+    # Un inventario que ya no encaja con el esquema se mide sin desglose, pero con su plazo
+    record["inventory"] = {"deadline": SAMPLE.deadline.model_dump(mode="json")}
+    path.write_text(json.dumps(record), encoding="utf-8")
+    first = load_summary(tmp_path).metrics[0]
+    assert first.requested_weeks == 17 and first.analysis_design_share is None

@@ -371,6 +371,8 @@ def _checks(pricing: "ProjectPricing") -> tuple[Check, ...]:
         f"Nadie pasa del 100 % de dedicación en ninguna semana. La más alta es la de {peak_role}, "
         f"con un {pct(plan.peak_dedication(peak_role), 0)}."
     )))
+    if plan.moved_weeks:
+        checks.append(Check(INFO, f"{plan.moved_weeks} Revisa que cada etapa tenga tiempo para sus entregables."))
     for adjustment in plan.adjustments:
         checks.append(Check(WARNING, f"Python alargó el cronograma propuesto: {adjustment}"))
     if plan.meets_deadline:

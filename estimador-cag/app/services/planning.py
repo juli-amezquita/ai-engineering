@@ -7,10 +7,12 @@ El modelo propone etapas con sus semanas y tareas con las horas base de cada per
 - suma el 10 % de imprevistos a cada profesional;
 - reparte las horas de cada tarea por igual entre las semanas de sus etapas;
 - comprueba la carga semanal de cada perfil (un profesional por perfil, 40 horas por semana con
-  los imprevistos incluidos) y, si alguien no cabe, alarga una semana la etapa en la que no cabe
-  hasta que quepa. Así ninguna dedicación pasa nunca del 100 %, y no depende del modelo. Si
-  para eso hay que pasar del plazo del cliente, el cronograma pasa del plazo y los controles lo
-  avisan: el plazo nunca se cumple a costa de sobrecargar a nadie.
+  los imprevistos incluidos). Si alguien no cabe y hay plazo, primero mueve semanas entre etapas,
+  sin cambiar el total y sin quitarle ninguna al descubrimiento, para que quepan todos dentro del
+  plazo. Si así no caben, alarga una semana
+  la etapa en la que alguien no cabe hasta que quepa. Así ninguna dedicación pasa nunca del 100 %,
+  y no depende del modelo. Si para eso hay que pasar del plazo del cliente, el cronograma pasa del
+  plazo y los controles lo avisan: el plazo nunca se cumple a costa de sobrecargar a nadie.
 """
 
 from dataclasses import dataclass
@@ -18,6 +20,7 @@ from decimal import Decimal
 
 from app.context.cost_model import CONTINGENCY_RATE, HOURS_PER_WEEK, ROLES, round_usd
 from app.schemas.draft import EstimationDraft
+from app.services.catalog_hours import DISCOVERY_NAME
 
 MAX_EXTRA_WEEKS = 104  # tope de seguridad: más de dos años de alargue es un borrador roto
 _TOLERANCE = 1e-9
@@ -80,6 +83,7 @@ class ProjectPlan:
     adjustments: tuple[str, ...]  # etapas que Python alargó porque alguien no cabía
     deadline_weeks: int | None = None  # el plazo que pidió el cliente, si pidió alguno
     fitted_to_deadline: bool = False  # si Python ajustó las semanas del modelo a ese plazo
+    moved_weeks: str | None = None  # las semanas que Python movió entre etapas para cumplir el plazo
 
     @property
     def duration_weeks(self) -> int:
@@ -89,6 +93,11 @@ class ProjectPlan:
     def proposed_weeks(self) -> int:
         """Lo que sumaban las etapas que propuso el modelo."""
         return sum(phase.proposed_weeks for phase in self.phases)
+
+    @property
+    def schedule_changes(self) -> tuple[str, ...]:
+        """Lo que Python cambió en las etapas para que nadie pase de su jornada."""
+        return (self.moved_weeks, *self.adjustments) if self.moved_weeks else self.adjustments
 
     @property
     def meets_deadline(self) -> bool | None:
@@ -174,6 +183,79 @@ def _first_overload(load: dict[str, list[float]]) -> tuple[int, list[str]] | Non
     return None
 
 
+def _overload(load: dict[str, list[float]]) -> float:
+    """Las horas que pasan de la jornada, sumadas en todos los perfiles y todas las semanas."""
+    return sum(max(0.0, hours - HOURS_PER_WEEK) for role_load in load.values() for hours in role_load)
+
+
+def _overloaded_roles(load: dict[str, list[float]]) -> set[str]:
+    return {role for role, hours in load.items() if max(hours) > HOURS_PER_WEEK + _TOLERANCE}
+
+
+def discovery_phases(draft: EstimationDraft) -> set[int]:
+    """Las etapas en las que se trabaja el descubrimiento, desde 0. Sin inventario de alcance, el
+    borrador no tiene esa partida y no hay ninguna."""
+    return {
+        phase - 1
+        for task in draft.tasks
+        if task.name == DISCOVERY_NAME
+        for phase in range(task.first_phase, task.last_phase + 1)
+    }
+
+
+def move_weeks(draft: EstimationDraft, weeks: list[int]) -> list[int] | None:
+    """Mueve semanas entre etapas, sin cambiar el total, hasta que todos quepan en su jornada.
+
+    Cada paso mueve una semana de una etapa a otra: la que más reduce las horas que pasan de la
+    jornada y, si empatan, la que sale de la etapa más larga. Cada etapa conserva al menos una
+    semana, y las del descubrimiento no pierden ninguna: la quinta ley de QSM pide dar tiempo al
+    análisis y al diseño. Si ningún paso reduce la sobrecarga antes de que quepan todos, devuelve
+    None: no hay forma de cumplir el plazo moviendo semanas, y el cronograma se alarga como siempre.
+    """
+    protected = discovery_phases(draft)
+    current = list(weeks)
+    overload = _overload(_weekly_hours(draft, current))
+    for _ in range(sum(weeks) * len(weeks)):  # cada paso baja la sobrecarga: nunca se repite un reparto
+        if overload <= _TOLERANCE:
+            return current
+        best: tuple[tuple[float, int, int, int], list[int], float] | None = None
+        for donor, donor_weeks in enumerate(current):
+            if donor_weeks < 2 or donor in protected:
+                continue
+            for receiver in range(len(current)):
+                if receiver == donor:
+                    continue
+                trial = list(current)
+                trial[donor] -= 1
+                trial[receiver] += 1
+                value = _overload(_weekly_hours(draft, trial))
+                key = (value, -donor_weeks, receiver, donor)
+                if best is None or key < best[0]:
+                    best = (key, trial, value)
+        if best is None or best[2] >= overload - _TOLERANCE:
+            return None
+        _, current, overload = best
+    return None
+
+
+def _moved_weeks_text(draft: EstimationDraft, before: list[int], after: list[int], roles: set[str]) -> str:
+    changes = [
+        (number, draft.phases[number - 1].name, old, new)
+        for number, (old, new) in enumerate(zip(before, after, strict=True), start=1)
+        if old != new
+    ]
+    parts = [
+        f"la etapa {number}, «{name}», pasa de {old} a {new} semanas" if i == 0
+        else f"la {number}, «{name}», de {old} a {new}"
+        for i, (number, name, old, new) in enumerate(changes)
+    ]
+    listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " y " + parts[-1]
+    return (
+        f"Python movió semanas entre etapas para que {', '.join(sorted(roles))} no pase de "
+        f"{HOURS_PER_WEEK} horas por semana sin pasar del plazo: {listed}."
+    )
+
+
 def fit_to_deadline(weeks: list[int], deadline: int) -> list[int]:
     """Las semanas de cada etapa, en la proporción que propuso el modelo, para que sumen el plazo.
 
@@ -212,20 +294,31 @@ def _extend(draft: EstimationDraft, planned: list[int]) -> tuple[list[int], dict
 def build_plan(draft: EstimationDraft, deadline_weeks: int | None = None) -> ProjectPlan:
     """Valida el borrador y devuelve un cronograma en el que nadie pasa del 100 % de dedicación.
 
-    Con `deadline_weeks`, las etapas se ajustan primero al plazo que pidió el cliente. Si así el
-    equipo no cabe en el plazo y partir de las semanas del modelo da un cronograma más corto, se
-    parte de las semanas del modelo: el alargue va etapa por etapa y, con las etapas apretadas,
-    puede alargar más de la cuenta.
+    Con `deadline_weeks`, las etapas se ajustan primero al plazo que pidió el cliente. Si así
+    alguien no cabe, Python mueve semanas entre etapas sin pasar del plazo. Si tampoco así caben y
+    partir de las semanas del modelo da un cronograma más corto, se parte de las semanas del modelo:
+    el alargue va etapa por etapa y, con las etapas apretadas, puede alargar más de la cuenta.
     """
     validate_draft(draft)
     proposed = [phase.weeks for phase in draft.phases]
     planned = fit_to_deadline(proposed, deadline_weeks) if deadline_weeks is not None else proposed
-    weeks, overloaded_roles, load = _extend(draft, planned)
-    if deadline_weeks is not None and sum(weeks) > deadline_weeks and planned != proposed:
-        alternative = _extend(draft, proposed)
-        if sum(alternative[0]) < sum(weeks):
-            planned = proposed
-            weeks, overloaded_roles, load = alternative
+    moved_weeks = None
+    initial_load = _weekly_hours(draft, planned)
+    moved = (
+        move_weeks(draft, planned)
+        if deadline_weeks is not None and sum(planned) == deadline_weeks and _overload(initial_load) > _TOLERANCE
+        else None
+    )
+    if moved is not None:
+        moved_weeks = _moved_weeks_text(draft, planned, moved, _overloaded_roles(initial_load))
+        weeks, overloaded_roles, load = moved, {}, _weekly_hours(draft, moved)
+    else:
+        weeks, overloaded_roles, load = _extend(draft, planned)
+        if deadline_weeks is not None and sum(weeks) > deadline_weeks and planned != proposed:
+            alternative = _extend(draft, proposed)
+            if sum(alternative[0]) < sum(weeks):
+                planned = proposed
+                weeks, overloaded_roles, load = alternative
 
     bounds = _phase_bounds(weeks)
     phases = tuple(
@@ -283,4 +376,5 @@ def build_plan(draft: EstimationDraft, deadline_weeks: int | None = None) -> Pro
         adjustments=adjustments,
         deadline_weeks=deadline_weeks,
         fitted_to_deadline=planned != proposed,
+        moved_weeks=moved_weeks,
     )

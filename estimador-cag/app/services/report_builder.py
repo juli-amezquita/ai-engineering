@@ -154,6 +154,8 @@ def _deadline_lines(plan: ProjectPlan, inventory: ScopeInventory | None) -> list
             f"Las etapas del modelo sumaban {plan.proposed_weeks} semanas. Ajustarlas al plazo daba un "
             "cronograma más largo, así que Python parte de las semanas del modelo."
         )
+    if plan.moved_weeks:
+        lines.append(plan.moved_weeks)
     if plan.meets_deadline:
         lines.append("El cronograma cumple el plazo.")
     else:

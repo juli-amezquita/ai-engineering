@@ -3,14 +3,15 @@
 import pytest
 
 from app.context.examples import ESTIMATION_EXAMPLES
-from app.schemas.draft import EstimationDraft, RoleHours, Task
+from app.schemas.draft import EstimationDraft, Phase, RoleHours, Task
+from app.services.catalog_hours import DISCOVERY_NAME
 from app.services.planning import (
     InvalidDraftError,
     NotASoftwareProjectError,
     build_plan,
     fit_to_deadline,
 )
-from app.services.pricing import OK, WARNING, price_project
+from app.services.pricing import INFO, OK, WARNING, price_project
 from app.services.report_builder import build_client_proposal, build_internal_report
 
 # Referencias armadas con el catálogo (2026-11-28): precio, honorarios, costo del equipo, utilidad
@@ -140,7 +141,7 @@ def test_a_feasible_deadline_is_met():
 def test_an_impossible_deadline_is_flagged_not_forced():
     draft = ESTIMATION_EXAMPLES[0].draft  # 19 semanas propuestas: [3, 9, 2, 5]
     plan = build_plan(draft, deadline_weeks=15)
-    assert plan.fitted_to_deadline and plan.meets_deadline is False
+    assert plan.fitted_to_deadline and plan.meets_deadline is False and plan.moved_weeks is None
     assert plan.duration_weeks == 19
     assert all(plan.peak_dedication(role) <= 1 + 1e-9 for role in plan.weekly_hours)
     # el alargue parte de las semanas ajustadas al plazo, no de las del modelo
@@ -150,6 +151,61 @@ def test_an_impossible_deadline_is_flagged_not_forced():
     )
     checks = price_project(plan).checks
     assert any(check.status == WARNING and "el cliente pidió 15" in check.text for check in checks)
+
+
+def backend_bottleneck() -> EstimationDraft:
+    """Tres etapas de 2, 2 y 4 semanas: Backend necesita 5 semanas de construcción y el lanzamiento, una."""
+    phases = [
+        Phase(name=name, weeks=weeks, deliverables=[f"Entregable de {name.lower()}"])
+        for name, weeks in (("Descubrimiento", 2), ("Construcción", 2), ("Lanzamiento", 4))
+    ]
+    tasks = [
+        Task(name="Diseño", first_phase=1, last_phase=1, hours=[RoleHours(role="Diseño UX/UI", hours=40)]),
+        Task(name="Servicios", first_phase=2, last_phase=2, hours=[RoleHours(role="Backend", hours=160)]),
+        Task(name="Pruebas", first_phase=3, last_phase=3, hours=[RoleHours(role="QA", hours=30)]),
+    ]
+    return ESTIMATION_EXAMPLES[0].draft.model_copy(update={"phases": phases, "tasks": tasks})
+
+
+def test_weeks_move_between_phases_before_passing_the_deadline():
+    draft = backend_bottleneck()
+    plan = build_plan(draft, deadline_weeks=8)
+    assert [phase.weeks for phase in plan.phases] == [2, 5, 1]
+    assert plan.meets_deadline and plan.adjustments == () and not plan.fitted_to_deadline
+    assert all(plan.peak_dedication(role) <= 1 + 1e-9 for role in plan.weekly_hours)
+    assert plan.moved_weeks == (
+        "Python movió semanas entre etapas para que Backend no pase de 40 horas por semana sin pasar del "
+        "plazo: la etapa 2, «Construcción», pasa de 2 a 5 semanas y la 3, «Lanzamiento», de 4 a 1."
+    )
+    assert plan.schedule_changes == (plan.moved_weeks,)
+    pricing = price_project(plan)
+    assert any(check.status == INFO and check.text.startswith("Python movió semanas") for check in pricing.checks)
+    assert not any(check.status == WARNING and "plazo" in check.text for check in pricing.checks)
+    assert plan.moved_weeks in build_internal_report(pricing)
+
+    # Sin plazo, las semanas del modelo no se tocan: la etapa que no cabe se alarga
+    unbounded = build_plan(draft)
+    assert [phase.weeks for phase in unbounded.phases] == [2, 5, 4] and unbounded.moved_weeks is None
+
+
+def test_moving_weeks_never_shortens_the_discovery():
+    # Cuatro semanas de descubrimiento y cuatro de lanzamiento: las dos tienen holgura para dar
+    draft = backend_bottleneck()
+    draft.phases[0].weeks = 4
+    draft.tasks[0].name = DISCOVERY_NAME
+    plan = build_plan(draft, deadline_weeks=10)
+    assert [phase.weeks for phase in plan.phases] == [4, 5, 1] and plan.meets_deadline
+
+    # Si la partida no es el descubrimiento, la primera etapa también puede dar semanas
+    draft.tasks[0].name = "Diseño"
+    assert build_plan(draft, deadline_weeks=10).phases[0].weeks < 4
+
+
+def test_if_moving_weeks_is_not_enough_the_schedule_is_extended():
+    # En 7 semanas no caben las 2 del diseño, las 5 de Backend y la del lanzamiento
+    plan = build_plan(backend_bottleneck(), deadline_weeks=7)
+    assert plan.moved_weeks is None and plan.adjustments and plan.meets_deadline is False
+    assert all(plan.peak_dedication(role) <= 1 + 1e-9 for role in plan.weekly_hours)
 
 
 def test_a_squeezed_schedule_never_ends_later_than_the_model_proposal():

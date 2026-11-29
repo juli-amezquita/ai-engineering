@@ -27,9 +27,9 @@ transcripción ─► LLM 2 (system prompt: rol + 3 estimaciones de referencia +
    - **Solo el usuario cambia el alcance**, con el campo `scope_changes` del request.
 2. **Python pone las horas y el plazo.** Pasa el plazo a semanas («en unos cuatro meses» son 17) y calcula las horas de cada partida con el catálogo (`app/context/catalog.py`), según el componente, el tamaño, la cantidad y la plataforma. El modelo solo pone horas a lo que el catálogo no cubre, y esas partidas quedan marcadas para revisarlas. Si el modelo deja alguna sin horas, una llamada corta pide solo esas horas; si aun así faltan, la estimación falla con un 502 en vez de salir incompleta (ver **Inventario de alcance y catálogo de horas**).
 3. **El modelo organiza el proyecto y redacta.** En una segunda llamada recibe la transcripción y el inventario con las partidas numeradas y sus horas, y devuelve el plan (`app/schemas/plan.py`): las etapas con sus semanas, que suman el plazo del cliente si pidió uno, y sus entregables, en qué etapas se trabaja cada partida, los gastos reembolsables, los textos de la propuesta de valor y los riesgos internos. El esquema del plan no tiene horas, así que no las puede cambiar.
-4. **Python calcula.** Une el inventario y el plan en el borrador de la estimación. Si las etapas no suman el plazo del cliente, las ajusta en la misma proporción. Suma un 10 % de imprevistos, reparte las horas por semana y alarga las etapas en las que algún perfil pasaría de 40 horas, aunque eso pase del plazo: el informe lo avisa (ver **El plazo del cliente**). Después calcula el precio que deja un 30 % de utilidad neta sobre el precio, sin pasar de 150 USD/h, con el estado de resultados, la caja, el margen de negociación, la sensibilidad y los controles.
+4. **Python calcula.** Une el inventario y el plan en el borrador de la estimación. Si las etapas no suman el plazo del cliente, las ajusta en la misma proporción. Suma un 10 % de imprevistos sobre el costo del proyecto (las horas, que llevan los gastos generales fijos, y la plataforma de los contratistas), y reparte las horas por semana. Si algún perfil pasaría de 40 horas, primero mueve semanas entre etapas sin pasar del plazo, y si así no cabe, alarga las etapas, aunque eso pase del plazo: el informe lo avisa (ver **El plazo del cliente**). Después calcula el precio que deja un 30 % de utilidad neta sobre el precio, sin pasar de 150 USD/h, con el estado de resultados, la caja, el margen de negociación, la sensibilidad y los controles.
 5. **Python escribe dos informes en Markdown:**
-   - el **informe interno**, confidencial, con los costos, los márgenes, la línea base de seguimiento, las alertas y de dónde sale cada hora;
+   - el **informe interno**, confidencial, con los costos, los márgenes, la línea base de seguimiento, las alertas, la comparación con proyectos terminados (ver **Frente a proyectos terminados (QSM)**) y de dónde sale cada hora;
    - la **propuesta para el cliente**, con la propuesta de valor, el cronograma de implementación por etapa, la inversión y la forma de pago. Cada tarifa y la línea de gastos generales ya incluyen su costo, sus imprevistos y la rentabilidad. Nunca se muestran por separado, y todo suma el precio al dólar.
 
 ## Requisitos
@@ -203,14 +203,16 @@ Cada ejecución queda en `evals/resultados/<fecha>_<etiqueta>/`:
 |---|---|
 | `llamada_NN.json` | El borrador, el inventario si lo hubo, los tokens, el costo y la latencia de cada llamada, o el error si falló |
 | `config.json` | El recorrido, el modelo, el commit, una huella de los system prompts y una huella de la transcripción (nunca su texto) |
-| `informe.md` | Media, mediana, mínimo, máximo, amplitud y coeficiente de variación de cada cifra; las horas de cada perfil, de más a menos variación; cada llamada y sus puntos por confirmar |
+| `informe.md` | Media, mediana, mínimo, máximo, amplitud y coeficiente de variación de cada cifra; las horas de cada perfil, de más a menos variación; cada llamada frente a los datos de QSM, con los avisos del informe interno; cada llamada y sus puntos por confirmar |
 | `resumen.json` | Las mismas cifras, para guardarlas o compararlas |
 
-Para recalcular el informe con los borradores guardados, sin llamar al modelo, o comparar dos ejecuciones lado a lado:
+Para recalcular el informe de una ejecución con los borradores guardados y el código actual, sin llamar al modelo, o comparar dos ejecuciones lado a lado:
 
 ```bash
 uv run python -m evals.consistency report evals/resultados/<línea base> evals/resultados/<con el cambio>
 ```
+
+Con una carpeta, reescribe su informe. Con varias, solo imprime la comparación, recalculada con el código actual, y deja los informes de cada carpeta como los dio el código de su día.
 
 ## Inventario de alcance y catálogo de horas
 
@@ -243,7 +245,7 @@ Con las horas fijas del catálogo, lo que más variaba entre estimaciones eran l
 1. **El modelo lee el plazo** en el inventario, con la cantidad y la unidad que dijo el cliente (4 meses) y la frase que lo respalda. Si la reunión no fija un plazo, o da una fecha sin decir cuándo empieza el proyecto, lo deja vacío.
 2. **Python lo pasa a semanas**, con 30.44 días por mes: 4 meses son 17 semanas.
 3. **El modelo organiza las etapas para que sumen ese plazo.** Si no lo suman, Python las ajusta en la misma proporción, con el redondeo por el mayor resto y al menos una semana por etapa.
-4. **Python comprueba la carga de cada semana**, como antes. Si alguien no cabe, alarga la etapa, aunque eso pase del plazo, y los controles del informe lo avisan. Si al apretar las etapas el cronograma termina más tarde que el que propuso el modelo, Python se queda con el del modelo, porque el alargue va etapa por etapa y con las etapas apretadas puede alargar de más.
+4. **Python comprueba la carga de cada semana**, como antes. Si alguien no cabe, primero mueve semanas entre etapas sin cambiar el total: cada paso pasa una semana de una etapa a otra, la que más reduce las horas que sobran por encima de las 40. Cada etapa conserva al menos una semana, y las del descubrimiento no pierden ninguna, porque la quinta ley de QSM pide dar tiempo al análisis y al diseño. El informe dice qué etapas cambiaron y pide revisar que cada una tenga tiempo para sus entregables. Si moviendo semanas no caben todos, alarga la etapa en la que alguien no cabe, aunque eso pase del plazo, y los controles del informe lo avisan. Si al apretar las etapas el cronograma termina más tarde que el que propuso el modelo, Python se queda con el del modelo, porque el alargue va etapa por etapa y con las etapas apretadas puede alargar de más.
 
 El informe interno dice en el cronograma qué plazo pidió el cliente, si Python ajustó las etapas y si el cronograma lo cumple. El endpoint devuelve el plazo en `summary.requested_weeks`.
 
@@ -254,6 +256,36 @@ En diez estimaciones reales (`evals/resultados/2026-11-25_133236_estimacion-con-
 | Semanas | 16 a 17 (CV 3 %) | 13 a 23 (CV 15 %) | 17 en las diez (CV 0 %) |
 | Horas base, mediana | 1,848 (CV 11 %) | 1,826 (CV 5 %) | 1,792 (CV 6 %) |
 | Precio mediano (USD) | 278,681 (CV 7 %) | 266,722 (CV 5 %) | 263,044 (CV 6 %) |
+
+Desde que las referencias se arman con el catálogo, en cuatro de diez estimaciones Backend no cabía en las etapas que propuso el modelo, y Python las alargaba hasta pasar del plazo. Moviendo semanas entre etapas, las cuatro caben en las 17 semanas (ver **Frente a proyectos terminados (QSM)**).
+
+## Frente a proyectos terminados (QSM)
+
+Las horas salen del catálogo, con sus fuentes, pero la duración la decidían el modelo y el plazo del cliente, sin ningún dato de mercado detrás. Por eso el informe interno compara cada estimación con los datos de QSM, una empresa que mide proyectos de software terminados: más de 10,000 de sistemas de negocio desde 1980. Son controles, no reglas: no cambian ni las horas ni el precio. Los datos y sus fuentes están en `app/context/benchmarks.py`, y los cálculos, en `app/services/industry.py`.
+
+- **Duración de referencia.** Es la mediana del proyecto típico de QSM (proyectos terminados desde 2010, sobre todo sistemas de negocio: 5.13 meses y 25.84 personas-mes), ajustada al esfuerzo de cada estimación con la raíz cúbica, el exponente que comparten COCOMO II y McConnell. El ajuste es propio, porque QSM ya no publica sus tablas por tamaño de proyecto. QSM mide desde los requisitos hasta la entrada en producción, así que el descubrimiento queda fuera de la comparación.
+- **Cronograma comprimido.** Por debajo del 75 % de la referencia, el calendario más corto que acepta COCOMO II, el informe avisa que el cronograma está comprimido. Si lo que lo comprime es el plazo del cliente, el aviso recomienda negociar el plazo o el alcance: según las dos primeras leyes de QSM, hay un tiempo mínimo de desarrollo, y acortar un proyecto con más gente sube el costo y los defectos más de lo que ahorra.
+- **Análisis y diseño.** Con el inventario de alcance, el informe calcula qué parte del esfuerzo va al descubrimiento, al diseño de la interfaz, a la arquitectura (las horas de liderazgo técnico de la configuración) y al diseño UX/UI de cada componente, y avisa si no llega al 20 % que recomienda la quinta ley de QSM.
+- **Equipo.** El informe da las personas a tiempo completo del proyecto, de media y en la semana de más carga, al lado de las de un proyecto típico de QSM con el mismo esfuerzo. La cuarta ley de QSM dice que los equipos pequeños rinden más.
+- **Crecimiento típico.** La sensibilidad suma un escenario con el crecimiento medio que mide QSM en proyectos terminados: un 16 % más de esfuerzo que las horas base. El 10 % de imprevistos no cambia, porque es una decisión de precio.
+
+Las tres estimaciones de referencia del system prompt se arman igual que una estimación real: cada una tiene su inventario de alcance y su plan, y el código calcula sus horas con el catálogo (`app/context/examples.py`). La primera dura lo que dice QSM (19 semanas frente a 18.5), y las otras dos, unas cinco semanas más (24 y 23 frente a 19), porque tienen una sola persona de móvil o de backend.
+
+En diez estimaciones reales de las canteras con las referencias nuevas (`evals/resultados/2026-11-28_211954_estimacion-con-datos-de-qsm`), ninguna quedó comprimida: la referencia de QSM da unas 17 semanas, y el mínimo, unas 13. Frente a la tanda del 25 de noviembre, con las dos recalculadas con el código actual:
+
+| | 25 de noviembre | 28 de noviembre |
+|---|---:|---:|
+| Horas base, mediana | 1,792 (CV 6 %) | 1,823 (CV 5 %) |
+| Precio mediano (USD) | 263,300 (CV 6 %) | 272,244 (CV 5 %) |
+| Semanas | 17 en las diez | 17 en las diez, cuatro con semanas movidas |
+| Referencia de QSM, mediana | 17.3 semanas | 17.4 semanas |
+| Análisis y diseño, mediana | 19.9 % (9 de 10 por debajo del 20 %) | 19.0 % (10 de 10) |
+| Integración con el HRIS acordada | 1 de 10 | 5 de 10 |
+
+- **En cuatro de diez, Backend no cabía en las etapas del modelo.** Antes de mover semanas, Python alargaba una etapa y el cronograma pasaba a 18 o 19 semanas, con el aviso de que el equipo no cabe en el plazo. Moviendo de una a cuatro semanas, sin tocar el descubrimiento, las cuatro caben en las 17. En la que más cambia, la etapa del asistente pasa de 4 a 8 semanas y la de pruebas y lanzamiento, de 3 a 1: por eso el informe pide revisar las etapas. No es solo cuestión de horas: una estimación con 402 horas de backend cupo sin mover nada, y otra con 366 no, porque depende de en qué etapas pone el modelo las partidas de backend. Tres de las cuatro tienen la integración con el HRIS como acordada, que le suma horas a Backend. El prompt del inventario es el mismo del 25 de noviembre: lo que varía es la lectura del alcance. La reunión dice que el HRIS tiene API y pide cruzar el seguimiento con la rotación por cantera y por supervisor, pero no dice de dónde salen esos datos, así que el modelo a veces da la integración por acordada y a veces por condicionada.
+- **El precio mediano sube un 3.4 %.** Las horas base suben un 1.7 %, sobre todo por la integración con el HRIS, y el costo laboral por hora, un 0.9 %, porque Backend pesa más (del 19.1 al 19.9 % de las horas). El 10 % de imprevistos sobre la plataforma de contratistas suma unos 250 USD.
+- **El análisis y diseño queda justo por debajo del 20 % en las diez.** El catálogo reparte el diseño de cada componente con las fases del ISBSG, y eso deja esta parte casi en el umbral de QSM.
+
 
 ## Tests y pipeline
 
@@ -268,7 +300,8 @@ Los tests no usan la clave real ni llaman a la API: fijan una clave falsa, no le
 - la forma de la llamada al modelo, su tiempo de espera, el reintento cuando la respuesta deja de llegar y el rechazo de respuestas cortadas, rechazadas o fuera del esquema;
 - `/health`, Swagger, el endpoint, cada código de error, también el 504 cuando la respuesta deja de llegar dos veces, y que el servidor no arranque sin la clave;
 - el inventario y las horas del catálogo, la llamada que completa las horas que faltan y el error si siguen faltando, y la unión del inventario con el plan: cada partida en sus etapas, la gestión y el QA en todas, y el rechazo de un plan que deja partidas fuera;
-- el plazo: el paso de meses a semanas, el ajuste de las etapas, el aviso cuando el equipo no cabe y que apretar las etapas nunca dé un cronograma más largo que el del modelo;
+- el plazo: el paso de meses a semanas, el ajuste de las etapas, las semanas que se mueven entre etapas antes de alargar, sin tocar el descubrimiento, el aviso cuando el equipo no cabe y que apretar las etapas nunca dé un cronograma más largo que el del modelo;
+- la comparación con QSM: la duración de referencia sin el descubrimiento, el cronograma comprimido por el plazo del cliente, el análisis y diseño, y que las estimaciones de referencia salgan del catálogo sin que Python tenga que alargarlas;
 - los evaluadores de consistencia, con un generador simulado en lugar del modelo;
 - la interfaz de chat, con `AppTest` de Streamlit y un estimador simulado: los dos informes, que del HTML del informe solo pasen los `<br>` del cronograma, el historial después de varias estimaciones, que un texto corto no llegue al modelo, el mensaje cuando la transcripción no es un proyecto y que sin clave no se abra el chat.
 
@@ -279,7 +312,7 @@ El workflow `.github/workflows/estimador-cag.yml` lo ejecuta en GitHub Actions e
 - **`claude-haiku-5-5`** en vez del `claude-haiku-4-5` del enunciado: es más nuevo, más barato y tiene 1M de contexto.
 - **Los cálculos no los hace el modelo.** Con *structured outputs*, el modelo clasifica el alcance, organiza las etapas y redacta; las horas salen del catálogo y Python valida y calcula, así que las cifras siempre cuadran.
 - **Dos llamadas en vez de una.** Clasificar el alcance y organizar el proyecto son tareas distintas, y separarlas deja ver qué varía en cada una. Cuesta una llamada más y algo más de latencia. La estimación en una sola llamada sigue en `llm_service.generate_draft`, como línea base del evaluador.
-- **El plazo del cliente fija la duración.** Si la reunión da un plazo, el cronograma dura ese plazo: es la fecha que el cliente necesita, y repartir el trabajo en todo el plazo deja más holgura que terminar antes con más carga por semana. El modelo lee el plazo tal como lo dijo el cliente y Python lo pasa a semanas, igual que con las horas. El plazo nunca se cumple a costa de sobrecargar a alguien: si el equipo no cabe, el cronograma se alarga y el informe lo avisa.
+- **El plazo del cliente fija la duración.** Si la reunión da un plazo, el cronograma dura ese plazo: es la fecha que el cliente necesita, y repartir el trabajo en todo el plazo deja más holgura que terminar antes con más carga por semana. El modelo lee el plazo tal como lo dijo el cliente y Python lo pasa a semanas, igual que con las horas. Si alguien no cabe, Python mueve semanas de las etapas con holgura a la que no cabe, porque así cumple el plazo con el mismo equipo y las mismas horas. Nunca las quita del descubrimiento: acortarlo no cambia las horas, pero deja menos tiempo de calendario para analizar y diseñar. El plazo nunca se cumple a costa de sobrecargar a alguien: si moviendo semanas el equipo no cabe, el cronograma se alarga y el informe lo avisa.
 - **Contexto sin dinero.** El system prompt no lleva tarifas, costos, márgenes ni ubicaciones: el modelo no los necesita y así no pueden llegar a la propuesta.
 - **Prompt caching** en los dos system prompts (unos 7,200 tokens el del inventario y 18,500 el del plan): las llamadas siguientes pagan esa entrada a una décima parte.
 - **`AsyncAnthropic`** con `await`, para no bloquear el event loop de FastAPI.
@@ -290,7 +323,7 @@ El workflow `.github/workflows/estimador-cag.yml` lo ejecuta en GitHub Actions e
 
 ## Limitaciones conocidas
 
-- **Variabilidad:** con el inventario, el catálogo y la regla del plazo, la misma transcripción dio entre 1,725 y 2,077 horas base en diez estimaciones reales (CV del 6 %), frente a 1,640 a 2,200 en la línea base de una sola llamada (CV del 11 %), y 17 semanas en las diez. Lo que todavía varía es la lectura del alcance, sobre todo los tamaños: la estimación más cara, de 311,052 USD, es la única que clasificó el asistente sobre documentos como L, y las cuentas y roles salen como S en unas llamadas y como M en otras. Y en 3 de las 10, el plan llama «piloto» a una etapa aunque el inventario deja el piloto sin acordar. `claude-haiku-5-5` no permite bajar la `temperature`.
+- **Variabilidad:** con el inventario, el catálogo y la regla del plazo, la misma transcripción dio entre 1,725 y 2,077 horas base en diez estimaciones reales (CV del 6 %), frente a 1,640 a 2,200 en la línea base de una sola llamada (CV del 11 %), y 17 semanas en las diez. Lo que todavía varía es la lectura del alcance, sobre todo los tamaños: la estimación más cara, de 311,052 USD, es la única que clasificó el asistente sobre documentos como L, y las cuentas y roles salen como S en unas llamadas y como M en otras. Y en 3 de las 10, el plan llama «piloto» a una etapa aunque el inventario deja el piloto sin acordar. La integración con el HRIS es el caso más claro: con el mismo prompt, salió acordada en una de diez estimaciones el 25 de noviembre y en cinco de diez el 28. Mostrar en el prompt del inventario un ejemplo de cada tamaño por componente no lo mejoró: los tamaños no variaron menos y las horas del catálogo variaron más (`evals/resultados/2026-11-28_190432_inventario-sin-ejemplos-por-tamano` y `2026-11-28_190616_inventario-con-ejemplos-por-tamano`). `claude-haiku-5-5` no permite bajar la `temperature`.
 - **Un plazo largo estira el cronograma:** si el cliente da mucho más plazo del que hace falta, el cronograma dura ese plazo con menos horas por semana. El informe lo deja ver en la dedicación media de cada perfil, pero no lo avisa.
 - **Una llamada colgada alarga la estimación:** con el reintento, cada llamada que se cuelga suma 3 minutos de espera, y si se cuelga dos veces seguidas el endpoint responde 504 a los 6 minutos. El intento cortado no devuelve el uso de tokens, así que su costo no entra en `estimated_cost_usd`.
 - **El reparto entre perfiles mueve el precio:** con la primera versión del catálogo, que daba casi toda la construcción y las pruebas a full-stack y QA de Latinoamérica, el precio mediano bajó a 221,882 USD con las mismas horas. Con el reparto calibrado con las referencias de la consultora quedó en 266,722 USD, un 4 % por debajo de la línea base de una sola llamada (278,681 USD). Quedan dos diferencias con las referencias: el diseño pesa un 13 % de las horas, frente al 3 a 9 % de las referencias, y la gestión de proyecto un 6 %, frente al 7 a 9 %.
