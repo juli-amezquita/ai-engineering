@@ -1,0 +1,171 @@
+Transcripción automática de la videollamada de descubrimiento. Proyecto ficticio, para probar el estimador. Las personas y la empresa son inventadas.
+
+Asistentes: Marta (directora de RR. HH.), Luis (gerente de operaciones y despacho), Karen (controller, se une más tarde), del cliente; Daniela (gerente de proyecto) y Tomás (líder técnico), de la consultora.
+
+[00:00] Daniela (consultora): Hola, hola. ¿Me escuchan bien?
+
+[00:03] Marta: Sí, sí, te escuchamos. Perdón la demora, la 91 estaba imposible esta mañana.
+
+[00:08] Daniela: No te preocupes, aquí igual, la 15 parada desde Temecula. Bueno, ¿qué tal el Thanksgiving?
+
+[00:13] Marta: Bien, bien, mucha comida. Luis estuvo de guardia, ¿no, Luis?
+
+[00:17] Luis: Eh, sí, el miércoles salimos con tres colados grandes en Riverside, así que... [risas] Pero bien.
+
+[00:24] Daniela: Uf. Bueno, para no quitarles mucho tiempo: Tomás y yo queremos entender el problema primero y después ver qué se puede hacer. Marta, ¿arrancas tú?
+
+[00:33] Marta: Sí. Nosotros somos Mezclas Arroyo Seco, hacemos hormigón premezclado en el Inland Empire. Tenemos cinco plantas... no, seis, perdón, la de Perris abrió en septiembre. Y el problema grande es la rotación de los conductores de las hormigoneras. Tenemos unos ciento cuarenta conductores, bueno, ciento sesenta con los de temporada, y el año pasado se nos fue casi el cuarenta por ciento.
+
+[01:02] Luis: Y la mayoría se va en los primeros meses. Un conductor nuevo nos cuesta, entre la licencia, el entrenamiento en ruta y todo, eh, no sé, Marta, ¿cuánto calculaste?
+
+[01:12] Marta: Como once mil dólares por persona. Pero eso lo podemos revisar con Karen, que se conecta en un rato.
+
+[01:18] Tomás (consultora): ¿Y hoy cómo miden esa rotación? ¿Tienen algún reporte?
+
+[01:22] Marta: Un Excel. [risas] Lo armo yo cada mes bajando datos de ADP, que es nuestro sistema de RR. HH. y de nómina. ADP tiene API, eso nos lo confirmó el proveedor. Pero el Excel no me dice por qué se van ni en qué planta, o sea, sí por planta, pero no por despachador, que es lo que Luis sospecha.
+
+[01:41] Luis: Es que el despachador es como el jefe directo del conductor. Hay despachadores con los que la gente dura años y otros con los que... bueno, ya saben.
+
+[01:50] Daniela: Entonces lo primero sería ver la rotación por planta y por despachador.
+
+[01:54] Marta: Exacto, y en el tiempo, por mes, y quién se fue y cuándo había entrado. Con la historia de cada persona.
+
+[02:03] Tomás: ¿Esos datos de despachador están en ADP?
+
+[02:06] Luis: Eh... no. El despachador está en el sistema de despacho, el que usamos para los pedidos y los camiones.
+
+[02:12] Marta: Pero en ADP está el supervisor, que en la práctica es el despachador. Bueno, en la mayoría de los casos. Lo revisamos.
+
+[02:19] Tomás: Ok. ¿Y el sistema de despacho, la idea es conectarlo también?
+
+[02:23] Luis: No, no, el despacho no lo toquen. Eso es de otro proveedor y cada vez que alguien lo toca se cae algo. [risas] Fuera.
+
+[02:30] Daniela: Perfecto, el despacho queda fuera. ¿Qué más les duele?
+
+[02:34] Marta: Lo segundo es la incorporación. Cuando entra un conductor tiene que traer la licencia comercial, la tarjeta médica del DOT, hacer la orientación de seguridad... y eso hoy va en papel. Y se nos vencen las tarjetas médicas sin que nadie se entere. El mes pasado tuvimos un conductor manejando con la tarjeta vencida dos semanas.
+
+[02:55] Luis: Eso no puede volver a pasar.
+
+[02:57] Tomás: ¿Qué guardarían de la tarjeta médica? Porque eso tiene información de salud.
+
+[03:01] Marta: Solo la fecha de vencimiento y una foto del documento. Nada del examen. Y que avise antes de que venza, a mí y al despachador.
+
+[03:09] Tomás: ¿Con cuánta anticipación?
+
+[03:11] Marta: Treinta días. No, mejor sesenta, porque sacar la cita con el médico tarda.
+
+[03:16] Daniela: Sesenta días. ¿Y la orientación de seguridad?
+
+[03:19] Luis: La orientación son unas cuatro horas de videos y un examen. Lo hace un supervisor en una sala con un televisor. Si eso lo pudieran hacer en el celular, en inglés o en español, nos ahorraríamos un montón.
+
+[03:30] Marta: Más del sesenta por ciento de los conductores prefiere español.
+
+[03:34] Daniela: Entonces, una app para el conductor con la orientación, los documentos y los avisos.
+
+[03:39] Luis: Una app... eh, bueno, no necesariamente una app de las que se descargan. Con que abra bien en el celular es suficiente. Muchos tienen el teléfono lleno y no se bajan nada.
+
+[03:48] Marta: Sí, mejor que se abra desde un enlace. Que no haya que instalar.
+
+[03:52] Tomás: Entendido, web que funcione bien en el celular, sin app nativa. ¿Hay buena cobertura donde están?
+
+[03:58] Luis: En las plantas sí. En las obras a veces no, pero la orientación la harían en la planta, así que no hace falta que funcione sin señal.
+
+[04:06] Daniela: Perfecto. ¿Y para entrar? ¿Cómo se identificarían los conductores?
+
+[04:10] Marta: Los conductores no tienen correo de la empresa. Los de oficina sí, con Microsoft 365, y me gustaría que nosotros entremos con esa cuenta.
+
+[04:18] Tomás: Ok, inicio de sesión con Microsoft 365 para la oficina, y para los conductores algo más simple, con su número de teléfono, por ejemplo.
+
+[04:25] Marta: Eso, sí.
+
+[04:27] Karen: Hola, perdón, ¿ya empezaron? Estaba en otra llamada.
+
+[04:30] Marta: Hola, Karen. Sí, estamos con lo de los conductores. Les conté lo de la rotación y lo de los documentos.
+
+[04:35] Karen: Ok. ¿Ya hablaron de plata? Porque yo necesito un número para el comité de enero.
+
+[04:40] Daniela: Todavía no, primero queremos entender bien el alcance. Les mandamos una propuesta con el precio cerrado después de esta reunión.
+
+[04:46] Karen: Perfecto. Y lo de los once mil dólares por conductor, Marta, yo lo tengo en... eh... once mil quinientos, con las horas extra del entrenador.
+
+[04:53] Marta: Ok, once mil quinientos entonces.
+
+[04:56] Tomás: Volviendo a la rotación: además del panel, ¿quieren saber por qué se van?
+
+[05:00] Marta: Sí, eso me encantaría. Una encuesta corta a los treinta y a los noventa días de entrar, en el celular, anónima. Y una cuando se van, la de salida.
+
+[05:09] Luis: La de salida no la contesta nadie, Marta. [risas]
+
+[05:12] Marta: Bueno, por eso, que sea cortita. Tres preguntas.
+
+[05:15] Daniela: ¿Las encuestas también en inglés y en español?
+
+[05:18] Marta: Sí, todo en los dos idiomas.
+
+[05:21] Karen: Y otra cosa, que lo comentamos con Luis la semana pasada: ¿se puede predecir quién se va a ir? Como una alerta que diga "este conductor tiene riesgo alto de irse este mes".
+
+[05:30] Marta: Eh... a mí eso me da un poco de miedo. No quiero que el sistema termine decidiendo a quién le damos turnos o a quién no. Y con la ley de California sobre decisiones automatizadas en el empleo, prefiero ir con cuidado.
+
+[05:43] Tomás: Es una buena preocupación. Si se hace, habría que probar que no trata distinto a ningún grupo, y que lo use una persona, no que decida solo.
+
+[05:50] Karen: Bueno, no tiene que ser ahora. Pero me gustaría saber cuánto costaría.
+
+[05:54] Marta: Pongámoslo como algo para después. Primero el panel y las encuestas, y cuando tengamos seis meses de datos lo vemos.
+
+[06:01] Daniela: Ok, el modelo predictivo queda como opcional, para una segunda etapa, y lo cotizamos aparte si quieren.
+
+[06:07] Karen: Sí, aparte.
+
+[06:09] Luis: Otra cosa, que se me olvidaba. Los supervisores nos piden un chat con el conductor, para avisarle cosas.
+
+[06:15] Marta: No, Luis, para eso ya tienen WhatsApp. No metamos un chat.
+
+[06:19] Luis: Bueno, sí... tienes razón. Olvídenlo, nada de chat.
+
+[06:23] Daniela: Sin chat, anotado. ¿Y la nómina? ¿Se toca algo?
+
+[06:27] Marta: No, la nómina no. Solo leer de ADP los datos de las personas: altas, bajas, puesto, planta, supervisor. Nada de escribir en ADP.
+
+[06:35] Tomás: Perfecto, solo lectura. ¿Quién va a administrar todo esto? ¿Cargar los videos, cambiar las preguntas de la encuesta?
+
+[06:41] Marta: Yo y alguien de mi equipo. Necesitamos poder cambiar los videos y las preguntas sin llamarlos a ustedes cada vez.
+
+[06:48] Daniela: Ok, un panel de administración para RR. HH. ¿Y quién ve qué? Porque el despachador no debería ver los datos de otra planta, imagino.
+
+[06:55] Luis: No, cada despachador ve sus conductores y ya. Los gerentes de planta, su planta. Y Marta y Karen ven todo.
+
+[07:02] Karen: Yo con ver el panel de rotación y el costo me alcanza.
+
+[07:05] Tomás: Ok. Y los datos de los conductores, la foto de la licencia, la de la tarjeta médica: ¿cuánto tiempo hay que guardarlos?
+
+[07:12] Marta: Uy, eso no lo sé. Lo tengo que consultar con el abogado. Pongan lo que diga la ley, pero eso lo confirmo yo.
+
+[07:18] Daniela: Ok, lo dejamos como punto por confirmar. ¿Plazos?
+
+[07:21] Marta: La temporada fuerte empieza en marzo, cuando se contrata más. Lo ideal es tenerlo antes.
+
+[07:26] Karen: Pero el comité aprueba en enero, así que no podrían empezar antes de mediados de enero.
+
+[07:31] Daniela: O sea, ¿unos dos meses desde que empezamos?
+
+[07:34] Marta: Eh... no, dos meses es muy justo. Digamos tres meses desde que arranquen. Si se van un poco más allá de marzo no pasa nada, pero lo de los documentos y la orientación lo necesitamos para la temporada.
+
+[07:44] Luis: Y si pudieran empezar con una planta de prueba, mejor. Riverside, que es la más grande.
+
+[07:49] Marta: Sí, un piloto en Riverside y después las otras cinco.
+
+[07:53] Tomás: ¿El piloto lo acompañamos nosotros en la planta, con la formación de los supervisores?
+
+[07:57] Marta: Eso lo tengo que ver con Luis, por los horarios. Puede que lo hagamos nosotros. No sé todavía.
+
+[08:03] Luis: Lo vemos. [inaudible]... los turnos de la mañana.
+
+[08:07] Daniela: Perfecto, lo dejamos abierto. Para cerrar, repaso lo que entendí: un panel de rotación por planta, por despachador y por mes, con la historia de cada persona, leyendo de ADP. La incorporación del conductor en la web del celular, en inglés y en español, con la orientación de seguridad en videos y examen, la licencia y la tarjeta médica con su foto y su vencimiento, y un aviso sesenta días antes. Encuestas a los treinta y a los noventa días y la de salida. Inicio de sesión con Microsoft 365 para la oficina y con el teléfono para los conductores, cada uno viendo lo suyo. Un panel de administración para RR. HH. Fuera: el sistema de despacho, la nómina y el chat. Opcional, para después: el modelo que predice quién se va. Por confirmar: el piloto acompañado y cuánto tiempo se guardan los documentos.
+
+[08:58] Marta: Sí, eso es. Ah, y el costo de reponer un conductor, los once mil quinientos, que se vea en el panel, para que Karen lo pueda mostrar.
+
+[09:06] Karen: Eso sí, por favor.
+
+[09:08] Daniela: Anotado. Les mandamos la propuesta la semana que viene. Gracias a todos.
+
+[09:12] Marta: Gracias a ustedes. Y suerte con la 15 de vuelta. [risas]
