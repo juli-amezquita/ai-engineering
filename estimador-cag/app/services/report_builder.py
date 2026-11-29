@@ -79,7 +79,13 @@ def _statement_rows(pricing: ProjectPricing) -> list[str]:
         ("Gastos reembolsables, facturados a coste", s.expenses),
         ("**Precio total**", s.price),
         ("− Costo del equipo", -s.labor),
-        (f"− Plataforma de contratistas ({pricing.contractors} × {pricing.months} meses × {CONTRACTOR_PLATFORM_FEE_USD} USD)", -s.platform),
+        (
+            (
+                f"− Plataforma de contratistas ({pricing.contractors} × {pricing.months} meses × "
+                f"{CONTRACTOR_PLATFORM_FEE_USD} USD, más un {pct(CONTINGENCY_RATE, 0)} de imprevistos)"
+            ),
+            -s.platform,
+        ),
         ("− Gastos reembolsables", -s.expenses),
         ("**= Margen bruto**", s.gross_margin),
         (f"− Gastos generales fijos ({FIXED_OVERHEAD_PER_HOUR:.2f} USD por hora del proyecto)", -s.fixed_overhead),
@@ -317,7 +323,7 @@ def build_internal_report(
     # 6. Costos laborales
     add("## 6. Costos laborales y facturación por profesional")
     add("")
-    add(f"Imprevistos del {pct(CONTINGENCY_RATE, 0)} sobre las horas de cada profesional. La dedicación máxima es la de la semana más cargada, con un tope de {HOURS_PER_WEEK} horas.")
+    add(f"Imprevistos del {pct(CONTINGENCY_RATE, 0)} sobre las horas de cada profesional, como parte del {pct(CONTINGENCY_RATE, 0)} sobre el costo del proyecto. La dedicación máxima es la de la semana más cargada, con un tope de {HOURS_PER_WEEK} horas.")
     add("")
     add("| Perfil | Ubicación | Horas base | Imprevistos | Horas totales | Dedicación media | Dedicación máxima | Costo/h | Costo | Tarifa al cliente | Facturado |")
     add("|---|---|---|---|---|---|---|---|---|---|---|")

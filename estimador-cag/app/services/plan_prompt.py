@@ -12,10 +12,9 @@ esquema de la respuesta no tiene horas. Tampoco ve ninguna cifra de dinero.
 from app.context.catalog import PLATFORM_NAMES, PRODUCT_TYPES
 from app.context.cost_model import CONTINGENCY_RATE, HOURS_PER_WEEK
 from app.context.examples import ESTIMATION_EXAMPLES, ReferenceEstimation
-from app.schemas.draft import EstimationDraft
 from app.schemas.inventory import ScopeInventory
-from app.schemas.plan import PlanDraft, WorkAssignment
-from app.services.catalog_hours import OVERHEAD, HoursLine, InventoryHours
+from app.services.catalog_hours import OVERHEAD, InventoryHours
+from app.services.draft_assembly import work_items
 from app.services.formatting import number, pct
 from app.services.prompt_builder import END_DELIMITER, EXAMPLE_DELIMITER
 
@@ -28,39 +27,15 @@ def format_item(number_: int, name: str, hours: dict[str, int]) -> str:
     return f"{number_}. {name}: {number(sum(hours.values()))} h ({detail})"
 
 
-def work_items(hours: InventoryHours) -> list[HoursLine]:
-    """Las partidas que el modelo reparte en etapas: todo menos la gestión y el QA transversal,
-    que el sistema reparte en todas las etapas, y las líneas sin horas."""
-    return [line for line in hours.lines if line.kind != OVERHEAD and line.total > 0]
-
-
 # ---------------------------------------------------------------------------
 # Estimaciones de referencia, en el formato de esta llamada
 # ---------------------------------------------------------------------------
 
 
-def plan_from_draft(draft: EstimationDraft) -> PlanDraft:
-    """La respuesta de una referencia: su borrador sin horas, con cada tarea como una partida."""
-    return PlanDraft(
-        project_name=draft.project_name,
-        project_type=draft.project_type,
-        project_summary=draft.project_summary,
-        value_proposition=draft.value_proposition,
-        phases=draft.phases,
-        assignments=[
-            WorkAssignment(item=number_, first_phase=task.first_phase, last_phase=task.last_phase)
-            for number_, task in enumerate(draft.tasks, start=1)
-        ],
-        expenses=draft.expenses,
-        internal_risks=draft.internal_risks,
-    )
-
-
 def format_plan_example(number_: int, example: ReferenceEstimation) -> str:
-    items = [
-        format_item(item, task.name, {entry.role: entry.hours for entry in task.hours})
-        for item, task in enumerate(example.draft.tasks, start=1)
-    ]
+    """Una referencia en el mismo formato que una llamada real: sus partidas con las horas del
+    catálogo, sin la gestión y el QA transversal, y su plan como respuesta."""
+    items = [format_item(item, line.name, line.hours) for item, line in enumerate(work_items(example.hours), start=1)]
     return "\n".join([
         EXAMPLE_DELIMITER.format(number=number_),
         "## Resumen de la reunión",
@@ -71,7 +46,7 @@ def format_plan_example(number_: int, example: ReferenceEstimation) -> str:
         "",
         "## Respuesta",
         "```json",
-        plan_from_draft(example.draft).model_dump_json(indent=2),
+        example.plan.model_dump_json(indent=2),
         "```",
     ])
 

@@ -15,10 +15,11 @@ de una fuente, lo que sale de los datos propios de la consultora y lo que es una
 - Fuente: integraciones con sistemas de RR. HH. (Truto, Kombo e Integrate.io), descubrimiento y
   acompañamiento después del lanzamiento (UpBusinessCo) y reparto de un asistente sobre documentos
   (Lumeor).
-- Datos propios: quién construye (backend, frontend o móvil, según la plataforma) y cómo se reparte
-  el 35 % entre gestión, liderazgo técnico, QA y DevOps salen de las tres estimaciones de referencia
-  de la consultora (app/context/examples.py). Es la analogía con datos propios que prefiere la GAO,
-  y tests/test_catalog.py comprueba que las cifras coinciden con las referencias.
+- Convención: quién construye (backend, frontend o móvil, según la plataforma) y cómo se reparte
+  el 35 % entre gestión, liderazgo técnico, QA y DevOps. Se calibraron el 2026-11-24 con la primera
+  versión de las tres estimaciones de referencia, que eran ficticias. Desde el 2026-11-28 las
+  referencias se arman con este catálogo, así que esos repartos quedan fijos: si se volvieran a
+  calcular con ellas, saldrían de sí mismos. Se cambian cuando haya proyectos propios terminados.
 - Convención: el tamaño M es el punto medio entre S (MVP, ×1) y L (producto completo, ×3).
 - Convención: dentro de cada componente, las horas se reparten entre perfiles con las fases del
   ISBSG (diseño 14.2 %, construcción 41.2 %, pruebas 16.1 %, implantación 9.0 %), normalizadas a
@@ -203,9 +204,10 @@ DESIGN_HOURS: dict[str, int] = {"web": 90, "movil": 108, "web_y_movil": 135}
 DISCOVERY_HOURS = 120  # UpBusinessCo: 1 semana × 3 personas (producto, diseño y desarrollo)
 OVERHEAD_RATE = 0.35  # Innovation Insight: gestión, QA y lanzamiento
 
-# ---- Reparto entre perfiles con los datos propios de la consultora: sus tres estimaciones de
-# referencia (app/context/examples.py). tests/test_catalog.py comprueba estas cifras con ellas.
-# Quién construye, según la plataforma, con las horas de las referencias como pesos:
+# ---- Reparto entre perfiles: una convención, calibrada el 2026-11-24 con la primera versión de las
+# tres estimaciones de referencia, que eran ficticias. Queda fija porque las referencias se arman
+# ahora con este catálogo. tests/test_catalog.py comprueba que no cambie.
+# Quién construye, según la plataforma, con las horas de aquellas referencias como pesos:
 # - web: backend y frontend, como en la referencia 1 (plataforma web con IA);
 # - móvil, y web y móvil: backend, frontend y móvil, como en la referencia 2 (app móvil con panel
 #   web). Sin panel web, el frontend no está.

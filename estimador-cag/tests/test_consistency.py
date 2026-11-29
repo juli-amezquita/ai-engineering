@@ -175,8 +175,9 @@ def test_the_deadline_comes_from_the_saved_inventory(tmp_path):
     run_into(tmp_path, runs=2, generator=WithInventory())
     summary = load_summary(tmp_path)
     assert [m.requested_weeks for m in summary.metrics] == [17, 17]
-    assert [m.weeks for m in summary.metrics] == [17, 17]  # 16 y 18 semanas propuestas
-    assert "| 17 (16) | 17 |" in render_report(summary)
+    # 19 y 24 semanas propuestas: ajustadas a 17, Python las alarga para que el equipo quepa
+    assert [m.weeks for m in summary.metrics] == [19, 23]
+    assert "| 19 (19) | 17 |" in render_report(summary)
 
     # Un resultado anterior al plazo se vuelve a medir sin plazo
     path = tmp_path / "llamada_01.json"

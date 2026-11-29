@@ -13,6 +13,9 @@ La propuesta al cliente reparte esos mismos honorarios sin mostrar costos ni má
 - el recargo de rentabilidad es el que hace que todo sume exactamente los honorarios;
 - los gastos reembolsables van aparte, a coste.
 
+Los imprevistos son un 10 % sobre el costo del proyecto: van en las horas de cada profesional (y
+con ellas en los gastos fijos, que se reparten por horas) y en la plataforma de contratistas.
+
 Los controles también comparan la estimación con los datos de la industria
 (app/services/industry.py): si el cronograma queda comprimido frente a lo que dura un proyecto
 típico con ese esfuerzo y si el esfuerzo en análisis y diseño llega al 20 %. La sensibilidad
@@ -433,7 +436,7 @@ def price_project(plan: ProjectPlan, breakdown: InventoryHours | None = None) ->
     contractors = sum(1 for role in roles if role.is_contractor)
     months = project_months(plan.duration_weeks)
     labor = sum(labor_costs.values())
-    platform = contractors * months * CONTRACTOR_PLATFORM_FEE_USD
+    platform = round_usd(contractors * months * CONTRACTOR_PLATFORM_FEE_USD * (1 + CONTINGENCY_RATE))
     fixed_overhead = round_usd(FIXED_OVERHEAD_PER_HOUR * hours)
     expenses = sum(expense.amount for expense in plan.expenses)
 
@@ -474,7 +477,11 @@ def price_project(plan: ProjectPlan, breakdown: InventoryHours | None = None) ->
         ("Un 10 % más de horas que el presupuesto", 1.1),
         ("Un 20 % más de horas que el presupuesto", 1.2),
     ):
-        scenario = income_statement(fees, expenses, round_usd(labor * factor_hours), platform, round_usd(fixed_overhead * factor_hours))
+        # La plataforma depende de los meses, no de las horas: solo pierde sus imprevistos si no se usan.
+        scenario_platform = round_usd(platform / (1 + CONTINGENCY_RATE)) if factor_hours < 1 else platform
+        scenario = income_statement(
+            fees, expenses, round_usd(labor * factor_hours), scenario_platform, round_usd(fixed_overhead * factor_hours)
+        )
         sensitivity.append(Scenario(label, hours * factor_hours, scenario))
 
     pricing = ProjectPricing(

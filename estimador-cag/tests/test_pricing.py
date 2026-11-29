@@ -4,15 +4,22 @@ import pytest
 
 from app.context.examples import ESTIMATION_EXAMPLES
 from app.schemas.draft import EstimationDraft, RoleHours, Task
-from app.services.planning import InvalidDraftError, NotASoftwareProjectError, build_plan, fit_to_deadline
+from app.services.planning import (
+    InvalidDraftError,
+    NotASoftwareProjectError,
+    build_plan,
+    fit_to_deadline,
+)
 from app.services.pricing import OK, WARNING, price_project
 from app.services.report_builder import build_client_proposal, build_internal_report
 
-# Análisis v6 del vault: precio, honorarios, costo del equipo, utilidad neta y tarifa media.
-V6 = [
-    (366_797, 364_275, 192_084, 110_041, 146.79),
-    (265_951, 261_035, 129_795, 79_784, 114.75),
-    (272_637, 270_492, 142_718, 81_791, 149.94),
+# Referencias armadas con el catálogo (2026-11-28): precio, honorarios, costo del equipo, utilidad
+# neta y tarifa media. Hasta esa fecha reproducían los precios del análisis v6 del vault (366,797,
+# 265,951 y 272,637 USD), con horas puestas a mano.
+REFERENCE_PRICES = [
+    (350_872, 348_150, 182_831, 105_254, 145.92),
+    (309_496, 304_180, 152_580, 92_843, 120.23),
+    (369_834, 366_939, 190_113, 110_952, 138.30),
 ]
 HIDDEN_FROM_CLIENT = [
     "Latinoamérica", "Los Ángeles", "imprevistos", "margen", "rentabilidad", "Contratista", "W-2",
@@ -23,8 +30,8 @@ def pricing_of(draft: EstimationDraft):
     return price_project(build_plan(draft))
 
 
-@pytest.mark.parametrize(("example", "expected"), list(zip(ESTIMATION_EXAMPLES, V6)))
-def test_reproduces_the_v6_prices(example, expected):
+@pytest.mark.parametrize(("example", "expected"), list(zip(ESTIMATION_EXAMPLES, REFERENCE_PRICES)))
+def test_reproduces_the_reference_prices(example, expected):
     pricing = pricing_of(example.draft)
     s = pricing.statement
     assert (s.price, s.fees, s.labor, s.net_profit, pricing.rate) == expected
@@ -122,23 +129,24 @@ def test_phases_are_fitted_to_the_deadline(weeks, deadline, fitted):
 
 
 def test_a_feasible_deadline_is_met():
-    draft = ESTIMATION_EXAMPLES[0].draft  # 16 semanas propuestas
-    plan = build_plan(draft, deadline_weeks=17)
-    assert plan.duration_weeks == 17 and plan.proposed_weeks == 16 and plan.meets_deadline
+    draft = ESTIMATION_EXAMPLES[0].draft  # 19 semanas propuestas
+    plan = build_plan(draft, deadline_weeks=20)
+    assert plan.duration_weeks == 20 and plan.proposed_weeks == 19 and plan.meets_deadline
     assert build_plan(draft).meets_deadline is None
     checks = price_project(plan).checks
     assert any(check.status == OK and "cumple el plazo" in check.text for check in checks)
 
 
 def test_an_impossible_deadline_is_flagged_not_forced():
-    draft = ESTIMATION_EXAMPLES[0].draft  # 16 semanas propuestas: [3, 9, 2, 2]
+    draft = ESTIMATION_EXAMPLES[0].draft  # 19 semanas propuestas: [3, 9, 2, 5]
     plan = build_plan(draft, deadline_weeks=15)
     assert plan.fitted_to_deadline and plan.meets_deadline is False
-    assert plan.duration_weeks == 16
+    assert plan.duration_weeks == 19
     assert all(plan.peak_dedication(role) <= 1 + 1e-9 for role in plan.weekly_hours)
     # el alargue parte de las semanas ajustadas al plazo, no de las del modelo
     assert plan.adjustments == (
-        "La etapa 2, «Construcción», pasa de 8 a 9 semanas para que Backend, IA / ML no pase de 40 horas por semana.",
+        "La etapa 2, «Construcción», pasa de 7 a 10 semanas para que Backend, IA / ML no pase de 40 horas por semana.",
+        "La etapa 4, «Despliegue y acompañamiento», pasa de 4 a 5 semanas para que QA no pase de 40 horas por semana.",
     )
     checks = price_project(plan).checks
     assert any(check.status == WARNING and "el cliente pidió 15" in check.text for check in checks)
@@ -146,10 +154,10 @@ def test_an_impossible_deadline_is_flagged_not_forced():
 
 def test_a_squeezed_schedule_never_ends_later_than_the_model_proposal():
     draft = ESTIMATION_EXAMPLES[0].draft
-    # Apretadas a 8 semanas y alargadas etapa por etapa, terminarían en la 17; las del modelo, en la 16.
+    # Apretadas a 8 semanas y alargadas etapa por etapa, terminarían más tarde que las del modelo (19).
     plan = build_plan(draft, deadline_weeks=8)
-    assert plan.duration_weeks == build_plan(draft).duration_weeks == 16
+    assert plan.duration_weeks == build_plan(draft).duration_weeks == 19
     assert not plan.fitted_to_deadline and plan.meets_deadline is False
     report = build_internal_report(price_project(plan))
     assert "Ajustarlas al plazo daba un cronograma más largo" in report
-    assert "El cronograma no cabe en el plazo: dura 16 semanas." in report
+    assert "El cronograma no cabe en el plazo: dura 19 semanas." in report

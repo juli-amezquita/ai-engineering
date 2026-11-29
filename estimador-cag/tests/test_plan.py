@@ -10,14 +10,18 @@ from app.schemas.plan import PlanDraft, WorkAssignment
 from app.services.catalog_hours import inventory_hours
 from app.services.estimation_service import estimate_from_draft
 from app.services.llm_service import CallUsage, DraftResult
-from app.services.plan_prompt import build_plan_message, plan_from_draft, work_items
+from app.services.plan_prompt import build_plan_message, format_plan_example, work_items
 from app.services.plan_service import (
     assemble_draft,
     generate_draft_from_inventory,
     get_plan_format,
     get_plan_prompt,
 )
-from app.services.planning import InvalidDraftError, NotASoftwareProjectError, build_plan
+from app.services.planning import (
+    InvalidDraftError,
+    NotASoftwareProjectError,
+    build_plan,
+)
 
 from .conftest import model_response
 from .test_inventory import SAMPLE, inventory, requirement
@@ -58,12 +62,14 @@ def test_prompt_order_examples_and_no_money():
 
 
 @pytest.mark.parametrize("example", ESTIMATION_EXAMPLES, ids=lambda e: e.draft.project_name[:30])
-def test_examples_keep_every_task_as_an_item(example):
-    plan_draft = plan_from_draft(example.draft)
-    assert [(a.first_phase, a.last_phase) for a in plan_draft.assignments] == [
-        (task.first_phase, task.last_phase) for task in example.draft.tasks
-    ]
-    assert [a.item for a in plan_draft.assignments] == list(range(1, len(example.draft.tasks) + 1))
+def test_examples_look_like_a_real_call(example):
+    """Partidas con las horas del catálogo, sin la gestión ni el QA transversal, y el plan como respuesta."""
+    block = format_plan_example(1, example)
+    items = work_items(example.hours)
+    assert f"{len(items)}. {items[-1].name}:" in block
+    assert f"{len(items) + 1}. " not in block.split("## Respuesta")[0].split("## Partidas de trabajo")[1]
+    assert "Gestión, liderazgo técnico, QA y lanzamiento" not in block
+    assert example.plan.model_dump_json(indent=2) in block
 
 
 def test_schema_has_no_hours():

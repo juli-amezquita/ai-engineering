@@ -5,33 +5,44 @@ hormigón premezclado, áridos y minería de California. Son de tipos distintos 
 modelo vea variedad sin redundancia: una plataforma web con IA, una app móvil y una
 integración de datos interna.
 
-Cada referencia tiene dos partes:
+Cada referencia se arma igual que una estimación real, para que sus horas salgan de los mismos
+datos públicos que usa el estimador:
 - lo que pidió el cliente en la reunión;
-- el borrador que se hizo con esa reunión (`EstimationDraft`), el mismo formato que tiene que
-  devolver el modelo: etapas, tareas con las horas base de cada perfil, gastos reembolsables,
-  textos de la propuesta de valor y riesgos internos.
+- el inventario de alcance, escrito a mano: cada requisito con su componente del catálogo, su
+  tamaño y la frase de la reunión que lo respalda. Las horas las calcula el catálogo
+  (app/services/catalog_hours.py); solo los componentes sin horas públicas y los requisitos a
+  medida llevan horas propias, que son las de la versión anterior de la referencia sin la
+  gestión, el liderazgo técnico ni el DevOps, que ya cubren el 35 % transversal y la configuración;
+- el plan: las etapas, en qué etapas va cada partida, los textos de la propuesta, los gastos
+  reembolsables y los riesgos internos. Las semanas de cada etapa son las más cortas en las que
+  nadie pasa de 40 horas por semana; las de la referencia 1 coinciden con la duración de un
+  proyecto típico de QSM, y las otras dos quedan por encima porque una sola persona hace todo el
+  trabajo de móvil o de backend.
 
-Las referencias no llevan tarifas, costos ni precios: los calcula Python con el modelo de
-costos (app/context/cost_model.py). Con sus horas, Python reproduce los precios del análisis
-v6 del vault: 366,797, 265,951 y 272,637 USD.
+El borrador (`draft`) une las tres partes con app/services/draft_assembly.py. Las referencias
+no llevan tarifas, costos ni precios: los calcula Python con el modelo de costos
+(app/context/cost_model.py). El porqué de este diseño está en la nota del vault "Datos de la
+industria en el estimador (QSM)".
 
-El texto que llega al prompt lo genera app/services/prompt_builder.py.
+El texto que llega al prompt lo generan app/services/plan_prompt.py y app/services/prompt_builder.py.
 """
 
 from dataclasses import dataclass
+from functools import cached_property
 
-from app.schemas.draft import EstimationDraft, Expense, Phase, RoleHours, Task, ValueProposition
+from app.schemas.draft import (
+    EstimationDraft,
+    Expense,
+    Phase,
+    RoleHours,
+    ValueProposition,
+)
+from app.schemas.inventory import OpenDecision, Requirement, ScopeInventory
+from app.schemas.plan import PlanDraft, WorkAssignment
+from app.services.catalog_hours import InventoryHours, inventory_hours
+from app.services.draft_assembly import assemble_draft
 
 IRS_MILEAGE_RATE_USD = 0.725  # tarifa de kilometraje del IRS, USD por milla
-
-
-def _task(name: str, first_phase: int, last_phase: int, hours: dict[str, int]) -> Task:
-    return Task(
-        name=name,
-        first_phase=first_phase,
-        last_phase=last_phase,
-        hours=[RoleHours(role=role, hours=role_hours) for role, role_hours in hours.items()],
-    )
 
 
 def _phase(name: str, weeks: int, *deliverables: str) -> Phase:
@@ -42,12 +53,316 @@ def _expense(description: str, quantity: float, unit: str, unit_cost_usd: float)
     return Expense(description=description, quantity=quantity, unit=unit, unit_cost_usd=unit_cost_usd)
 
 
+def _requirement(
+    description: str,
+    component: str,
+    evidence: str,
+    size_reason: str,
+    size: str = "S",
+    quantity: int = 1,
+    status: str = "acordado",
+    hours: dict[str, int] | None = None,
+) -> Requirement:
+    """Un requisito del inventario. `hours` solo en los componentes sin horas y en los a medida."""
+    return Requirement(
+        description=description,
+        status=status,
+        evidence=evidence,
+        component=component,
+        size=size,
+        quantity=quantity,
+        size_reason=size_reason,
+        custom_hours=[RoleHours(role=role, hours=value) for role, value in (hours or {}).items()],
+    )
+
+
+def _inventory(
+    product_types: list[str],
+    platform: str,
+    platform_reason: str,
+    requirements: list[Requirement],
+    open_decisions: list[OpenDecision],
+) -> ScopeInventory:
+    return ScopeInventory(
+        is_software_project=True,
+        not_software_reason="",
+        product_types=product_types,
+        platform=platform,
+        platform_reason=platform_reason,
+        requirements=requirements,
+        open_decisions=open_decisions,
+        deadline=None,
+    )
+
+
+def _assignments(*phases: tuple[int, int]) -> list[WorkAssignment]:
+    """La etapa en que empieza y en la que termina cada partida, en el orden del inventario."""
+    return [WorkAssignment(item=item, first_phase=first, last_phase=last) for item, (first, last) in enumerate(phases, start=1)]
+
+
+PROPOSAL = "Propuesta de la consultora"  # lo que la consultora añade aunque la reunión no lo mencione
+
+# Partidas de la referencia 1: descubrimiento, configuración, diseño y los 14 requisitos acordados.
+SKILLS_INVENTORY = _inventory(
+    ["habilidades_sucesion"],
+    "web",
+    "La reunión no decide la tecnología y nada exige una app nativa: una web instalable funciona en las tablets de planta.",
+    [
+        _requirement(
+            "Inicio de sesión con las cuentas de Microsoft 365", "inicio_sesion_unico", "Usan Microsoft 365",
+            "Un solo proveedor de identidad, sin casos especiales",
+        ),
+        _requirement(
+            "Cuentas y roles: cada empleado ve su perfil, RR. HH. busca candidatos y dirección ve las brechas",
+            "cuentas_y_roles", "que cada empleado pueda revisar y corregir", "Tres roles fijos, sin administración avanzada",
+        ),
+        _requirement(
+            "Leer los empleados del HRIS", "integracion_hris", "su HRIS tiene API",
+            "S: API sencilla y solo lectura de empleados",
+        ),
+        _requirement(
+            "Leer los cursos y certificaciones del sistema de formación y las órdenes de trabajo del sistema de mantenimiento",
+            "integracion_servicio_externo", "el sistema de formación, las órdenes de trabajo de mantenimiento",
+            "Una unidad por sistema; el tamaño no cambia las horas", quantity=2,
+        ),
+        _requirement(
+            "Adaptar la taxonomía O*NET a unos 60 puestos de planta y cantera y mapear a ella las habilidades y certificaciones",
+            "a_medida", "ver qué habilidades faltan por planta",
+            "A medida: ningún componente cubre adaptar y mapear una taxonomía de habilidades",
+            hours={"Consultoría de RR. HH.": 64, "IA / ML": 80},
+        ),
+        _requirement(
+            "Extraer con un modelo de lenguaje las habilidades y certificaciones de los registros de formación y de las "
+            "órdenes de trabajo, con un conjunto de evaluación y revisión humana",
+            "a_medida", "a partir de su formación, sus certificaciones y su historial de trabajo",
+            "A medida: el asistente con IA del catálogo es un chat, y aquí se extrae información de registros",
+            hours={"IA / ML": 168},
+        ),
+        _requirement(
+            "Perfil de habilidades que cada persona revisa y corrige", "a_medida", "que cada empleado pueda revisar y corregir",
+            "A medida: ningún componente cubre un perfil de habilidades con validación por la persona",
+            hours={"Frontend": 144},
+        ),
+        _requirement(
+            "Buscador de candidatos internos para un puesto, con filtros por planta y certificación", "busqueda_y_filtros",
+            "un buscador de candidatos internos para un puesto", "Primera versión: buscar y filtrar",
+        ),
+        _requirement(
+            "Búsqueda de candidatos por el significado de sus habilidades, con un modelo de lenguaje", "a_medida",
+            "un buscador de candidatos internos para un puesto",
+            "A medida: la búsqueda por significado con IA va más allá de los filtros del catálogo",
+            hours={"IA / ML": 96, "Backend": 24},
+        ),
+        _requirement(
+            "Panel de las habilidades que faltan en cada planta", "paneles_y_reportes",
+            "ver qué habilidades faltan por planta", "Primera versión: un panel con filtro por planta",
+        ),
+        _requirement(
+            "Privacidad de los perfiles: aviso a los empleados y derechos de acceso y corrección de la CCPA/CPRA",
+            "privacidad_datos", "que cada empleado pueda revisar y corregir", "El tamaño no cambia las horas",
+        ),
+        _requirement(
+            "Prueba de sesgo del buscador de candidatos, con sus registros durante cuatro años", "prueba_de_sesgo",
+            "un buscador de candidatos internos para un puesto", "Primera versión: una prueba antes del lanzamiento",
+            hours={"IA / ML": 48, "Consultoría de RR. HH.": 16},
+        ),
+        _requirement(
+            "Piloto en una planta con 50 perfiles y despliegue a toda la plantilla, con formación a RR. HH. y supervisores",
+            "formacion_y_cambio", "unas 800 personas en dos plantas de cemento y cuatro canteras",
+            "Un piloto en una planta y un despliegue",
+            hours={"IA / ML": 40, "QA": 32, "Consultoría de RR. HH.": 24, "Frontend": 24, "Backend": 16},
+        ),
+        _requirement(
+            "Acompañamiento en las semanas siguientes al lanzamiento", "acompanamiento_lanzamiento", PROPOSAL,
+            "El tamaño no cambia las horas",
+        ),
+    ],
+    [
+        OpenDecision(
+            question="¿El sistema de formación tiene API o solo exporta ficheros?",
+            options=["Tiene API", "Solo exporta ficheros"],
+            assumed="Tiene API, como el HRIS",
+            evidence="su HRIS tiene API",
+        ),
+    ],
+)
+
+# Partidas de la referencia 2: descubrimiento, configuración, diseño y los 12 requisitos acordados.
+LISTENING_INVENTORY = _inventory(
+    ["encuestas"],
+    "web_y_movil",
+    "Piden una app para el móvil, con avisos según el turno y uso sin conexión en las canteras, y RR. HH. quiere un panel con los resultados.",
+    [
+        _requirement(
+            "Acceso con el número de teléfono y un código por SMS", "cuentas_y_roles",
+            "no tiene correo corporativo ni ordenador", "Un solo método de acceso y dos roles",
+        ),
+        _requirement(
+            "Encuestas de pulso de tres preguntas a la semana, con preguntas validadas en inglés y español", "encuestas",
+            "encuestas de pulso de tres preguntas a la semana", "Primera versión: una encuesta semanal fija",
+            hours={"Consultoría de RR. HH.": 72, "Móvil": 160},
+        ),
+        _requirement(
+            "Avisos para responder durante el turno, nunca en las pausas", "notificaciones",
+            "cuándo pueden hacer sus pausas",
+            "M: más que una primera versión, porque los envíos se programan según el turno de cada persona", size="M",
+        ),
+        _requirement(
+            "Reconocimientos entre compañeros", "a_medida", "reconocimientos entre compañeros",
+            "A medida: ningún componente cubre los reconocimientos", hours={"Móvil": 64},
+        ),
+        _requirement(
+            "Canal anónimo para avisar de problemas, con los avisos de seguridad dirigidos a su responsable", "a_medida",
+            "un canal anónimo para avisar de problemas, incluidos los de seguridad",
+            "A medida: el chat del catálogo identifica a quien escribe", hours={"Móvil": 96, "Backend": 32},
+        ),
+        _requirement(
+            "Anonimato: resultados solo en grupos de 10 respuestas o más, con las identidades separadas de las respuestas",
+            "a_medida", "los jefes de planta no deben poder identificar a nadie",
+            "A medida: el componente de privacidad cubre los derechos de la CCPA, no el anonimato de las respuestas",
+            hours={"Backend": 48, "Liderazgo técnico": 16},
+        ),
+        _requirement(
+            "Uso sin conexión en las canteras, con sincronización al recuperar la señal", "modo_sin_conexion",
+            "personal de canteras", "Primera versión: responder sin conexión y sincronizar",
+        ),
+        _requirement(
+            "La app en inglés y español", "varios_idiomas", "buena parte de la plantilla prefiere el español", "Dos idiomas",
+        ),
+        _requirement(
+            "Panel web de RR. HH. con los resultados por planta", "paneles_y_reportes",
+            "un panel con los resultados por planta", "Primera versión: resultados por planta",
+        ),
+        _requirement(
+            "Alertas cuando una planta empeora varias semanas seguidas", "a_medida",
+            "alertas cuando una planta empeore varias semanas seguidas",
+            "A medida: detectar una tendencia en los datos va más allá de una notificación",
+            hours={"Ingeniería de datos": 80},
+        ),
+        _requirement(
+            "Conexión con el sistema de despacho para enviar la encuesta al terminar cada entrega",
+            "integracion_servicio_externo", "les gustaría conectar la app con su sistema de despacho",
+            "Una integración con una API", status="opcional",
+        ),
+        _requirement(
+            "Piloto en 3 plantas y despliegue en las 30, con materiales en inglés y español y formación a jefes de planta y RR. HH.",
+            "formacion_y_cambio", "sus 30 plantas", "Un piloto y un despliegue",
+            hours={"Consultoría de RR. HH.": 40, "Móvil": 40, "Backend": 24, "Ingeniería de datos": 16},
+        ),
+        _requirement(
+            "Acompañamiento en las semanas siguientes al lanzamiento", "acompanamiento_lanzamiento", PROPOSAL,
+            "El tamaño no cambia las horas",
+        ),
+    ],
+    [
+        OpenDecision(
+            question="¿La app se acuerda con los Teamsters antes del piloto?",
+            options=["Sí, antes del piloto", "Después del piloto"],
+            assumed="Sí, antes del piloto",
+            evidence="Los conductores están representados por los Teamsters",
+        ),
+    ],
+)
+
+# Partidas de la referencia 3: descubrimiento, configuración, diseño y los 13 requisitos acordados.
+PAY_EQUITY_INVENTORY = _inventory(
+    ["compensacion"],
+    "web",
+    "La reunión no decide la tecnología y RR. HH. trabaja en el ordenador: basta una aplicación web.",
+    [
+        _requirement(
+            "Leer los empleados y los puestos del HRIS", "integracion_hris", "repartidos entre el HRIS",
+            "S: solo lectura en una API estándar",
+        ),
+        _requirement(
+            "Leer los datos de las dos nóminas heredadas de adquisiciones", "integracion_hris",
+            "dos sistemas de nómina heredados de adquisiciones",
+            "M: datos de nómina, según los criterios del componente; una unidad por sistema", size="M", quantity=2,
+        ),
+        _requirement(
+            "Cargar el Excel con la valoración de puestos", "archivos", "un Excel con la valoración de puestos",
+            "Primera versión: un solo archivo",
+        ),
+        _requirement(
+            "Unificar los datos cada mes: códigos de nómina, horas extra, pluses de turno y salario prevaleciente, con "
+            "reglas de calidad y conciliación con la nómina",
+            "analitica_de_personas", "unificar los datos cada mes",
+            "M: tres fuentes con conceptos de pago distintos", size="M",
+            hours={"Ingeniería de datos": 208, "Consultoría de RR. HH.": 32},
+        ),
+        _requirement(
+            "Seudonimizar los datos personales", "privacidad_datos", "sin distinguir por sexo, raza o etnia",
+            "El tamaño no cambia las horas",
+        ),
+        _requirement(
+            "Permisos por rol: solo RR. HH. ve los salarios individuales", "cuentas_y_roles", "RR. HH. quiere además simular",
+            "Primera versión: dos roles",
+        ),
+        _requirement(
+            "Calcular la brecha por categoría de puesto y explicar qué parte se debe a factores legítimos", "modelo_predictivo",
+            "explicar qué parte se debe a factores legítimos", "Primera versión: un modelo de brecha ajustada",
+            hours={"Ciencia de datos": 160, "Consultoría de RR. HH.": 24},
+        ),
+        _requirement(
+            "Generar los informes anuales para el CRD, incluido el de los trabajadores de agencias", "a_medida",
+            "el informe de datos salariales al California Civil Rights Department (CRD)",
+            "A medida: los informes siguen el formato fijo del CRD", hours={"Liderazgo técnico": 64, "Consultoría de RR. HH.": 16},
+        ),
+        _requirement(
+            "Avisar cuando una brecha no explicada pase del 5 %", "notificaciones",
+            "avisar cuando una brecha no explicada pase del 5 %", "Primera versión: un aviso con un umbral fijo",
+        ),
+        _requirement(
+            "Simular cuánto costaría cerrar las brechas con un presupuesto dado", "a_medida",
+            "simular cuánto costaría cerrar las brechas con un presupuesto dado",
+            "A medida: ningún componente cubre un simulador", hours={"Ciencia de datos": 56, "Full-stack": 56},
+        ),
+        _requirement(
+            "Dashboard de brechas para RR. HH.", "paneles_y_reportes", "calcular la brecha por categoría de puesto",
+            "Primera versión: brechas por categoría",
+        ),
+        _requirement(
+            "Primer cierre mensual en paralelo con el proceso manual, formación a RR. HH. y metodología documentada para la asesoría legal",
+            "formacion_y_cambio", "Hoy el informe se hace a mano y lleva un mes", "Un cierre en paralelo",
+            hours={"Ciencia de datos": 32, "Consultoría de RR. HH.": 16},
+        ),
+        _requirement(
+            "Acompañamiento durante el primer cierre mensual", "acompanamiento_lanzamiento", PROPOSAL,
+            "El tamaño no cambia las horas",
+        ),
+        _requirement(
+            "Preparar la carta de ajuste salarial de cada persona", "documentos_y_firmas",
+            "preparar la carta de ajuste salarial de cada persona", "Una carta por persona", status="condicionado",
+        ),
+    ],
+    [
+        OpenDecision(
+            question="¿Qué puestos hacen un trabajo sustancialmente similar?",
+            options=["Los define la asesoría legal del cliente", "Los propone la consultora y los valida la asesoría legal"],
+            assumed="Los propone la consultora y los valida la asesoría legal",
+            evidence="trabajo sustancialmente similar",
+        ),
+    ],
+)
+
+
 @dataclass(frozen=True)
 class ReferenceEstimation:
-    """Una estimación pasada: lo que pidió el cliente y el borrador que se hizo con eso."""
+    """Una estimación pasada: lo que pidió el cliente, su inventario de alcance y el plan."""
 
     meeting_summary: str
-    draft: EstimationDraft
+    inventory: ScopeInventory
+    plan: PlanDraft
+
+    @cached_property
+    def hours(self) -> InventoryHours:
+        """Las horas de cada partida, calculadas con el catálogo."""
+        return inventory_hours(self.inventory)
+
+    @cached_property
+    def draft(self) -> EstimationDraft:
+        """El borrador, armado como el de una estimación real."""
+        return assemble_draft(self.inventory, self.hours, self.plan)
 
 
 ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
@@ -65,9 +380,8 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
             "puesto. Dirección quiere además ver qué habilidades faltan por planta para orientar la "
             "formación. Usan Microsoft 365 y su HRIS tiene API."
         ),
-        draft=EstimationDraft(
-            is_software_project=True,
-            not_software_reason="",
+        inventory=SKILLS_INVENTORY,
+        plan=PlanDraft(
             project_name="Plataforma de inteligencia de habilidades para movilidad interna",
             project_type="Plataforma web SaaS con IA",
             project_summary=(
@@ -76,7 +390,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                 "taxonomía O*NET del Departamento de Trabajo de EE. UU. y permite buscar candidatos "
                 "internos para puestos críticos. Cada persona valida su perfil, RR. HH. ve las brechas "
                 "por planta y el buscador se prueba contra sesgos. Termina con un piloto en una planta, "
-                "el despliegue a toda la plantilla y dos semanas de hipercuidado."
+                "el despliegue a toda la plantilla y el acompañamiento de las semanas siguientes al lanzamiento."
             ),
             value_proposition=ValueProposition(
                 client_profile=(
@@ -110,7 +424,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                     "Un buscador probado contra sesgos, con registros que permiten demostrar que no discrimina, como exige California a los sistemas automatizados en decisiones de empleo.",
                 ],
                 out_of_scope=[
-                    "El soporte y el mantenimiento después de las dos semanas de hipercuidado, que se presupuestan aparte.",
+                    "El soporte y el mantenimiento después del acompañamiento que sigue al lanzamiento, que se presupuestan aparte.",
                     "El consumo de la API del modelo de lenguaje y de la nube en producción.",
                     "La formación de seguridad que MSHA exige a los visitantes de la cantera, que imparte el cliente.",
                 ],
@@ -141,53 +455,18 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                     "Ajustes a partir de lo aprendido en el piloto",
                 ),
                 _phase(
-                    "Despliegue e hipercuidado", 2,
+                    "Despliegue y acompañamiento", 5,
                     "Plataforma en producción para toda la plantilla",
                     "Formación a RR. HH. y supervisores, documentación y traspaso",
-                    "Dos semanas de hipercuidado",
+                    "Acompañamiento después del lanzamiento",
                 ),
             ],
-            tasks=[
-                _task(
-                    "Descubrimiento con RR. HH., operaciones, mantenimiento y seguridad, con visitas a una planta y una cantera",
-                    1, 1, {"Gestión de proyecto": 32, "Liderazgo técnico": 24, "Diseño UX/UI": 24, "Consultoría de RR. HH.": 24},
-                ),
-                _task("Adaptación de O*NET a unos 60 puestos de planta y cantera", 1, 1, {"Consultoría de RR. HH.": 64, "IA / ML": 16}),
-                _task("Diseño UX/UI para tablet: perfil, validación, buscador y panel, con pruebas con 8 usuarios", 1, 2, {"Diseño UX/UI": 152}),
-                _task("Arquitectura, modelo de datos y API", 1, 2, {"Liderazgo técnico": 80, "Backend": 80}),
-                _task("Inicio de sesión con Microsoft (SSO) y roles", 2, 2, {"Backend": 40}),
-                _task("Integración con el HRIS y el sistema de formación", 2, 2, {"Backend": 96}),
-                _task("Importación de las órdenes de trabajo del sistema de mantenimiento", 2, 3, {"Backend": 48}),
-                _task("Extracción de habilidades con un LLM: pipeline, conjunto de evaluación y revisión humana", 1, 2, {"IA / ML": 168}),
-                _task("Mapeo de habilidades y certificaciones a O*NET", 2, 2, {"IA / ML": 64}),
-                _task("Buscador semántico de candidatos internos", 2, 2, {"IA / ML": 96, "Backend": 24}),
-                _task("Pruebas de sesgo del buscador y registro de sus resultados durante 4 años", 2, 3, {"IA / ML": 48, "Consultoría de RR. HH.": 16}),
-                _task("Frontend para tablet: perfil, validación por la persona y buscador", 2, 2, {"Frontend": 216}),
-                _task("Panel de brechas por planta y de puestos críticos con jubilaciones próximas", 2, 3, {"Frontend": 88, "Backend": 24}),
-                _task(
-                    "Privacidad y seguridad: aviso a empleados, derechos CCPA/CPRA y registro de accesos",
-                    2, 3, {"Backend": 56, "Liderazgo técnico": 24},
-                ),
-                _task("Infraestructura en la nube, entornos, CI/CD y monitorización", 1, 2, {"DevOps": 96}),
-                _task("Plan de pruebas y pruebas funcionales, de regresión y de accesibilidad", 2, 2, {"QA": 168}),
-                _task(
-                    "Piloto en una planta: validación de la extracción con 50 perfiles y ajustes",
-                    3, 3, {"Gestión de proyecto": 16, "IA / ML": 40, "QA": 32, "Consultoría de RR. HH.": 16, "Frontend": 24, "Liderazgo técnico": 16},
-                ),
-                _task(
-                    "Despliegue a toda la plantilla, formación a RR. HH. y supervisores, documentación y traspaso",
-                    4, 4, {"Gestión de proyecto": 24, "Liderazgo técnico": 24, "Backend": 16, "DevOps": 16, "Consultoría de RR. HH.": 8},
-                ),
-                _task("Hipercuidado durante las dos semanas siguientes al lanzamiento", 4, 4, {"Backend": 40, "Frontend": 24, "IA / ML": 16}),
-                _task("Liderazgo técnico: revisiones de código, decisiones de arquitectura y seguridad", 1, 4, {"Liderazgo técnico": 80}),
-                _task("Gestión del proyecto: planificación, seguimiento semanal, comité mensual y riesgos", 1, 4, {"Gestión de proyecto": 96}),
-            ],
+            assignments=_assignments((1, 1), (1, 4), (1, 2), (2, 2), (2, 2), (2, 2), (2, 3), (1, 2), (1, 2), (2, 2), (2, 2), (2, 2), (2, 3), (2, 3), (2, 3), (3, 4), (4, 4)),
             expenses=[
                 _expense("Viajes a una planta, una cantera y la planta piloto: 3 viajes de 240 millas a la tarifa del IRS", 720, "millas", IRS_MILEAGE_RATE_USD),
                 _expense("API de modelos de lenguaje y embeddings durante el desarrollo y la evaluación", 1, "global", 400),
-                _expense("Entornos de desarrollo y pruebas en la nube", 4, "meses", 400),
+                _expense("Entornos de desarrollo y pruebas en la nube", 4.5, "meses", 400),
             ],
-            open_scope_questions=[],
             internal_risks=[
                 "Muchos operadores no tienen un CV actualizado: la fuente principal son los registros de formación y las órdenes de trabajo. Si la extracción no llega a la calidad esperada en el piloto con 50 perfiles, hay que dedicar más horas de IA/ML antes de procesar toda la plantilla.",
                 "Si el HRIS y el sistema de formación solo exportan ficheros, hacen falta unas 40 horas más de backend.",
@@ -213,9 +492,8 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
             "conectar la app con su sistema de despacho, para enviar la encuesta al terminar cada "
             "entrega, pero no lo decidieron."
         ),
-        draft=EstimationDraft(
-            is_software_project=True,
-            not_software_reason="",
+        inventory=LISTENING_INVENTORY,
+        plan=PlanDraft(
             project_name="App de escucha continua para conductores y personal de planta",
             project_type="App móvil (iOS y Android) con panel web",
             project_summary=(
@@ -224,7 +502,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                 "por número de teléfono y modo sin conexión para canteras sin cobertura. Un panel "
                 "web muestra a RR. HH. los resultados por planta, solo en grupos de 10 respuestas o "
                 "más, y alerta de tendencias de desgaste y fatiga. Incluye un piloto en 3 plantas, el "
-                "despliegue en las 30 y dos semanas de hipercuidado."
+                "despliegue en las 30 y el acompañamiento de las semanas siguientes al lanzamiento."
             ),
             value_proposition=ValueProposition(
                 client_profile=(
@@ -260,7 +538,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                 ],
                 out_of_scope=[
                     "El costo de los SMS y de la nube en producción.",
-                    "El soporte y el mantenimiento después de las dos semanas de hipercuidado, que se presupuestan aparte.",
+                    "El soporte y el mantenimiento después del acompañamiento que sigue al lanzamiento, que se presupuestan aparte.",
                     "Las cuentas de desarrollador de Apple (99 USD al año) y Google Play (25 USD), que se abren a nombre del cliente porque es quien publica la app.",
                 ],
                 assumptions=[
@@ -279,7 +557,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                     "Primeros prototipos de la app y del panel",
                 ),
                 _phase(
-                    "Construcción", 9,
+                    "Construcción", 13,
                     "App para iOS y Android con encuestas, reconocimientos y canal anónimo, también sin conexión",
                     "Acceso por número de teléfono y notificaciones según el turno",
                     "Panel web de RR. HH. con alertas de desgaste y fatiga",
@@ -291,58 +569,19 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                     "Ajustes a partir de lo aprendido",
                 ),
                 _phase(
-                    "Despliegue e hipercuidado", 2,
+                    "Despliegue y acompañamiento", 4,
                     "App en las 30 plantas, con materiales en inglés y español",
                     "Formación a jefes de planta y RR. HH.",
-                    "Dos semanas de hipercuidado",
+                    "Acompañamiento después del lanzamiento",
                 ),
             ],
-            tasks=[
-                _task(
-                    "Descubrimiento con RR. HH., seguridad y operaciones, con visitas a 2 plantas y una reunión con representantes de los Teamsters",
-                    1, 1, {"Gestión de proyecto": 32, "Consultoría de RR. HH.": 24, "Diseño UX/UI": 24, "Liderazgo técnico": 16},
-                ),
-                _task(
-                    "Diseño de las encuestas de pulso (preguntas validadas de compromiso, carga de trabajo y fatiga) y su versión en español",
-                    1, 2, {"Consultoría de RR. HH.": 72},
-                ),
-                _task(
-                    "Diseño UX/UI móvil y del panel web: responder en menos de un minuto, también con guantes y a pleno sol",
-                    1, 2, {"Diseño UX/UI": 168},
-                ),
-                _task("Arquitectura, modelo de datos y API", 1, 2, {"Liderazgo técnico": 64, "Backend": 64}),
-                _task("Programación de encuestas y notificaciones push según el turno, nunca en pausas ni fuera del turno", 2, 2, {"Backend": 80}),
-                _task("Acceso con número de teléfono y código SMS", 2, 2, {"Backend": 40}),
-                _task("Anonimato: umbral mínimo de 10 respuestas por grupo y separación de identidades", 2, 2, {"Backend": 48, "Liderazgo técnico": 16}),
-                _task("App multiplataforma: encuestas, reconocimientos y canal anónimo", 1, 3, {"Móvil": 320}),
-                _task("Modo sin conexión y sincronización para canteras sin cobertura", 2, 3, {"Móvil": 64}),
-                _task("Soporte en inglés y español", 2, 3, {"Móvil": 24}),
-                _task("Envío de los avisos de seguridad del canal anónimo a su responsable, con plazos", 2, 2, {"Backend": 32}),
-                _task("Panel web de RR. HH. con resultados por planta", 2, 2, {"Frontend": 176}),
-                _task("Alertas de tendencia de desgaste y fatiga por planta", 2, 2, {"Ingeniería de datos": 80}),
-                _task("Infraestructura, CI/CD móvil y publicación en App Store y Google Play", 2, 3, {"DevOps": 96}),
-                _task("Pruebas en dispositivos reales, también Android de gama baja, en planta y en cantera", 2, 4, {"QA": 216}),
-                _task(
-                    "Piloto en 3 plantas: soporte, análisis de la participación y ajustes",
-                    4, 4, {"Gestión de proyecto": 24, "Consultoría de RR. HH.": 24, "Móvil": 40, "Backend": 24, "Ingeniería de datos": 16},
-                ),
-                _task(
-                    "Despliegue en las 30 plantas: materiales en inglés y español, y formación a jefes de planta y RR. HH.",
-                    5, 5, {"Gestión de proyecto": 24, "Consultoría de RR. HH.": 16},
-                ),
-                _task("Hipercuidado durante las dos semanas siguientes al lanzamiento", 5, 5, {"Móvil": 40, "Backend": 24}),
-                _task("Liderazgo técnico: revisiones de código, decisiones de arquitectura y seguridad", 1, 5, {"Liderazgo técnico": 72}),
-                _task("Gestión del proyecto: planificación, seguimiento semanal, comité mensual y riesgos", 1, 5, {"Gestión de proyecto": 108}),
-            ],
+            assignments=_assignments((1, 1), (1, 3), (1, 2), (2, 2), (1, 2), (2, 3), (2, 3), (2, 3), (2, 2), (2, 3), (2, 3), (2, 2), (2, 2), (4, 5), (5, 5)),
             expenses=[
                 _expense("Viajes a 2 plantas en el descubrimiento y a 3 en el piloto: 5 viajes de 120 millas a la tarifa del IRS", 600, "millas", IRS_MILEAGE_RATE_USD),
                 _expense("Traducción profesional al español de la app, las encuestas y los materiales", 12_000, "palabras", 0.14),
                 _expense("Registro de la marca y la campaña de SMS (10DLC) y cuota de la campaña durante el proyecto", 1, "global", 101),
                 _expense("Dispositivos de prueba: dos Android de gama baja y uno resistente", 3, "dispositivos", 300),
-                _expense("Entornos de desarrollo y pruebas en la nube", 4.5, "meses", 400),
-            ],
-            open_scope_questions=[
-                "Conexión con el sistema de despacho para enviar la encuesta al terminar cada entrega: el cliente la mencionó para más adelante, sin decidirla. No está estimada.",
+                _expense("Entornos de desarrollo y pruebas en la nube", 5.5, "meses", 400),
             ],
             internal_risks=[
                 "Si la empresa no acuerda la app con los Teamsters antes del piloto, el calendario se alarga y el precio cerrado no cubre las semanas de más.",
@@ -372,9 +611,8 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
             "También preguntaron si el sistema podría preparar la carta de ajuste salarial de cada "
             "persona, pero quedaron en confirmarlo con su asesoría legal."
         ),
-        draft=EstimationDraft(
-            is_software_project=True,
-            not_software_reason="",
+        inventory=PAY_EQUITY_INVENTORY,
+        plan=PlanDraft(
             project_name="Pipeline de equidad salarial y reporte al CRD de California",
             project_type="Integración de datos interna con dashboard",
             project_summary=(
@@ -441,51 +679,22 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                     "Modelo de datos del almacén",
                 ),
                 _phase(
-                    "Construcción", 9,
+                    "Construcción", 14,
                     "Conectores con el HRIS y las dos nóminas, con los datos personales seudonimizados",
                     "Modelo de brecha ajustada y alertas por encima del 5 %",
                     "Informes anuales para el CRD, simulador de ajustes y dashboard",
                 ),
                 _phase("Validación", 2, "Cifras validadas contra la nómina"),
                 _phase(
-                    "Primer cierre mensual en paralelo", 2,
+                    "Primer cierre mensual en paralelo", 4,
                     "Primer cierre mensual en paralelo con el proceso manual",
                     "Formación a RR. HH. y metodología documentada para la asesoría legal",
                 ),
             ],
-            tasks=[
-                _task(
-                    "Descubrimiento: inventario de fuentes, sesión con la asesoría legal y propuesta de categorías de trabajo similar en planta, cantera, transporte y oficinas",
-                    1, 1, {"Gestión de proyecto": 32, "Consultoría de RR. HH.": 40, "Liderazgo técnico": 24, "Ciencia de datos": 16},
-                ),
-                _task("Conectores con el HRIS y los dos sistemas de nómina", 2, 2, {"Ingeniería de datos": 128}),
-                _task(
-                    "Unificación de los códigos de nómina, separación de horas extra, pluses y salario prevaleciente, y modelo de datos",
-                    1, 2, {"Ingeniería de datos": 144, "Consultoría de RR. HH.": 32},
-                ),
-                _task("Seudonimización de los datos personales y permisos por rol", 2, 2, {"Liderazgo técnico": 40}),
-                _task("Reglas de calidad de datos y conciliación con la nómina", 2, 3, {"Ingeniería de datos": 64}),
-                _task("Modelo de brecha ajustada por factores legítimos, con tratamiento de los grupos pequeños", 2, 2, {"Ciencia de datos": 160, "Consultoría de RR. HH.": 24}),
-                _task("Generación de los informes anuales para el CRD, incluido el de trabajadores de agencias", 2, 2, {"Liderazgo técnico": 64, "Consultoría de RR. HH.": 16}),
-                _task("Alertas de brechas no explicadas por encima del 5 %", 2, 2, {"Ingeniería de datos": 24, "Ciencia de datos": 16}),
-                _task("Simulador de escenarios de ajuste salarial con presupuesto", 2, 2, {"Ciencia de datos": 56, "Full-stack": 56}),
-                _task("Dashboard de brechas para RR. HH.", 2, 2, {"Full-stack": 144, "Diseño UX/UI": 56}),
-                _task("Orquestación mensual, monitorización y alertas del pipeline", 2, 2, {"DevOps": 80}),
-                _task("Validación de las cifras contra la nómina y QA", 2, 3, {"QA": 120, "Consultoría de RR. HH.": 24}),
-                _task(
-                    "Primer cierre mensual en paralelo con el proceso manual, formación a RR. HH. y documentación de la metodología para la asesoría legal",
-                    4, 4, {"Gestión de proyecto": 16, "Ciencia de datos": 32, "Liderazgo técnico": 24, "Consultoría de RR. HH.": 16},
-                ),
-                _task("Hipercuidado durante el primer cierre mensual", 4, 4, {"Ingeniería de datos": 32}),
-                _task("Liderazgo técnico: revisiones, decisiones de arquitectura y seguridad de los datos", 1, 4, {"Liderazgo técnico": 64}),
-                _task("Gestión del proyecto: planificación, seguimiento semanal, comité mensual y riesgos", 1, 4, {"Gestión de proyecto": 96}),
-            ],
+            assignments=_assignments((1, 1), (1, 3), (1, 2), (1, 2), (2, 3), (2, 2), (1, 3), (2, 2), (2, 2), (2, 3), (2, 2), (2, 2), (2, 2), (2, 2), (4, 4), (4, 4)),
             expenses=[
                 _expense("Viajes a las oficinas centrales: 2 viajes de 100 millas a la tarifa del IRS", 200, "millas", IRS_MILEAGE_RATE_USD),
-                _expense("Entorno de datos de desarrollo y pruebas en la nube", 4, "meses", 500),
-            ],
-            open_scope_questions=[
-                "Carta de ajuste salarial de cada persona: el cliente lo preguntó y quedó en confirmarlo con su asesoría legal. No está estimada.",
+                _expense("Entorno de datos de desarrollo y pruebas en la nube", 5.5, "meses", 500),
             ],
             internal_risks=[
                 "Los dos sistemas de nómina usan códigos de concepto distintos: con más de tres años de histórico la limpieza crece, y el precio cerrado no la cubre.",

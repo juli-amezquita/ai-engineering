@@ -13,33 +13,21 @@ from app.context.catalog import (
     SOURCES,
 )
 from app.context.cost_model import ROLES
-from app.context.examples import ESTIMATION_EXAMPLES
 
 
-def reference_hours(number: int) -> dict[str, int]:
-    """Las horas de cada perfil en una estimación de referencia (1, 2 o 3)."""
-    totals: dict[str, int] = {}
-    for task in ESTIMATION_EXAMPLES[number - 1].draft.tasks:
-        for entry in task.hours:
-            totals[entry.role] = totals.get(entry.role, 0) + entry.hours
-    return totals
-
-
-def test_build_roles_come_from_the_reference_estimates():
-    web, mobile = reference_hours(1), reference_hours(2)
-    assert BUILD_ROLES["web"] == {"Backend": web["Backend"], "Frontend": web["Frontend"]}
-    assert BUILD_ROLES["web_y_movil"] == {role: mobile[role] for role in ("Backend", "Frontend", "Móvil")}
-    assert BUILD_ROLES["movil"] == {role: mobile[role] for role in ("Backend", "Móvil")}
+def test_build_roles_are_a_fixed_convention():
+    """Se calibraron con la primera versión de las referencias; ahora las referencias salen del catálogo."""
+    assert BUILD_ROLES == {
+        "web": {"Backend": 424, "Frontend": 352},
+        "movil": {"Backend": 312, "Móvil": 488},
+        "web_y_movil": {"Backend": 312, "Frontend": 176, "Móvil": 488},
+    }
     assert all(set(roles) <= set(ROLES) for roles in BUILD_ROLES.values())
 
 
-def test_overhead_split_is_the_average_share_in_the_reference_estimates():
-    for role, weight in OVERHEAD_SPLIT.items():
-        shares = []
-        for number in (1, 2, 3):
-            hours = reference_hours(number)
-            shares.append(100 * hours.get(role, 0) / sum(hours.values()))
-        assert weight == round(sum(shares) / len(shares), 1), role
+def test_overhead_split_is_a_fixed_convention():
+    assert OVERHEAD_SPLIT == {"Gestión de proyecto": 8.4, "Liderazgo técnico": 10.8, "QA": 8.9, "DevOps": 4.8}
+    assert set(OVERHEAD_SPLIT) <= set(ROLES)
 
 
 def test_feature_tests_are_done_by_who_builds():

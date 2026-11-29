@@ -70,7 +70,7 @@ def test_estimate_returns_both_reports(client):
     assert {"estimation", "model", "provider", "client_proposal"} <= set(data)
     assert data["estimation"].startswith("# Informe interno:")
     assert data["client_proposal"].startswith("# Propuesta:")
-    assert data["summary"]["total_price_usd"] == 265_951
+    assert data["summary"]["total_price_usd"] == 309_496
     assert len(data["summary"]["open_scope_questions"]) == 1
     assert data["estimated_cost_usd"] == pytest.approx(0.0076095, abs=1e-6)
     assert data["summary"]["review_hours"] is None  # sin inventario no hay horas del catálogo
