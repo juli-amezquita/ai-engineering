@@ -1,4 +1,4 @@
-"""Interfaz de chat del estimador (sesión 3, niveles 1 y 2).
+"""Interfaz de chat del estimador (sesión 3, niveles 1, 2 y 3).
 
 Arranque, desde `estimador-cag/`: `uv run streamlit run streamlit_app.py`.
 
@@ -19,6 +19,12 @@ Decisiones:
   (app/services/progress.py): los requisitos del inventario con su estado, y después el resumen
   y la propuesta de valor del plan. Un recuadro de estado dice en qué paso va, también mientras el
   modelo piensa sin escribir nada. Es el patrón de placeholder que se va completando.
+- Nivel 3, contexto CAG: el panel lateral muestra, de solo lectura, los system prompts (el del
+  inventario, el del plan y el corto que completa horas), las tres estimaciones de referencia tal
+  como entran al prompt del plan y las métricas de cada llamada de la última estimación. Salen de
+  las mismas funciones que usa el servicio, así que son los que se envían. La entrada cuenta
+  también los tokens que se escriben o se leen de la caché del proveedor: si no, el inventario
+  parecería tener 1,656 tokens de entrada cuando el system prompt solo ya tiene unos 7,900.
 - Los errores se explican en el chat con el mismo criterio que los códigos HTTP del endpoint.
 """
 
@@ -31,9 +37,14 @@ import streamlit as st
 from pydantic import ValidationError
 
 from app.config import get_settings
+from app.context.examples import ESTIMATION_EXAMPLES
 from app.schemas.estimation import EstimateRequest
 from app.services.estimation_service import estimate
-from app.services.llm_service import EstimationError
+from app.services.formatting import number
+from app.services.inventory_service import get_hours_prompt, get_inventory_prompt
+from app.services.llm_service import CallUsage, EstimationError
+from app.services.plan_prompt import format_plan_example
+from app.services.plan_service import get_plan_prompt
 from app.services.planning import InvalidDraftError, NotASoftwareProjectError
 from app.services.progress import (
     ProgressEvent,
@@ -41,6 +52,7 @@ from app.services.progress import (
     RequirementsSoFar,
     StepDone,
     StepStarted,
+    plural,
 )
 
 logger = logging.getLogger("app.streamlit")
@@ -60,6 +72,12 @@ STEP_LABELS = {
     "plan": "Organizando las etapas y redactando la propuesta…",
     "precio": "Calculando el cronograma y el precio…",
 }
+# Los system prompts del panel lateral: título, qué llevan y la función que usa el servicio.
+PROMPTS = (
+    ("Inventario de alcance", "Las reglas y el catálogo de componentes, sin horas.", get_inventory_prompt),
+    ("Plan", "El rol, las tres estimaciones de referencia y las reglas.", get_plan_prompt),
+    ("Horas que faltan", "Solo se usa si el inventario deja un componente sin horas.", get_hours_prompt),
+)
 STATUS_LABELS = {
     "acordado": "acordado",
     "opcional": "opcional, por confirmar",
@@ -137,6 +155,81 @@ def proposal_markdown(event: ProposalSoFar) -> str:
     return "\n\n".join(f"**{title}**\n\n{text}" for title, text in event.sections)
 
 
+def metrics_markdown(calls: tuple[CallUsage, ...]) -> str:
+    """Las métricas de cada llamada de una estimación y el total, para el panel lateral.
+
+    Van en una lista y no en una tabla, porque una tabla de cuatro columnas no cabe en el ancho del
+    panel.
+    """
+
+    def line(name: str, total_input: int, output: int, milliseconds: float) -> str:
+        return (
+            f"- **{name}:** {number(total_input)} de entrada, {number(output)} de salida, "
+            f"{milliseconds / 1000:.1f} s"
+        )
+
+    models = ", ".join(sorted({call.model for call in calls}))
+    lines = [f"Modelo: `{models}`", "", "Tokens y tiempo de cada llamada:", ""]
+    for call in calls:
+        name = call.label or "Llamada"
+        if call.retries:
+            name += f" ({plural(call.retries, 'reintento', 'reintentos')})"
+        lines.append(line(name, call.total_input_tokens, call.output_tokens, call.latency_ms))
+    lines.append(line(
+        "Total",
+        sum(call.total_input_tokens for call in calls),
+        sum(call.output_tokens for call in calls),
+        sum(call.latency_ms for call in calls),
+    ))
+    written = sum(call.cache_creation_input_tokens for call in calls)
+    read = sum(call.cache_read_input_tokens for call in calls)
+    lines += [
+        "",
+        (
+            f"La entrada incluye el system prompt: {number(written)} tokens se escribieron en la caché del "
+            f"proveedor y {number(read)} se leyeron de ella. Leer de la caché cuesta una décima parte del "
+            "precio normal."
+        ),
+    ]
+    costs = [call.estimated_cost_usd for call in calls]
+    if None not in costs:
+        lines += ["", f"Costo estimado: {sum(costs):.4f} USD."]
+    return "\n".join(lines)
+
+
+def show_metrics(area, calls: tuple[CallUsage, ...] | None) -> None:
+    if calls:
+        area.markdown(metrics_markdown(calls))
+    else:
+        area.caption("Todavía no hay estimaciones.")
+
+
+def sidebar() -> object:
+    """El panel lateral: el contexto CAG, de solo lectura, y un lugar para las métricas."""
+    with st.sidebar:
+        st.header("Contexto CAG")
+        st.caption("Lo que recibe el modelo en cada estimación, de solo lectura.")
+        st.subheader("System prompts")
+        for title, description, prompt in PROMPTS:
+            text = prompt()
+            with st.expander(f"{title} · {number(len(text))} caracteres"):
+                st.caption(description)
+                st.code(text, language=None, wrap_lines=True, height=400)
+        st.subheader("Estimaciones de referencia")
+        st.caption(
+            "El contexto estático del CAG: van dentro del system prompt del plan, tal como se ven "
+            "aquí. El catálogo de componentes también es contexto estático y va, sin horas, en el "
+            "system prompt del inventario."
+        )
+        for n, example in enumerate(ESTIMATION_EXAMPLES, start=1):
+            with st.expander(f"{n}. {example.plan.project_name}"):
+                st.code(format_plan_example(n, example), language=None, wrap_lines=True, height=400)
+        st.subheader("Última estimación")
+        area = st.empty()
+    show_metrics(area, st.session_state.get("last_calls"))
+    return area
+
+
 def estimate_reply(transcription: str) -> dict:
     """Valida la transcripción, pide la estimación mostrando el avance y devuelve la respuesta."""
     try:
@@ -154,6 +247,7 @@ def estimate_reply(transcription: str) -> dict:
             return {"kind": "error", "text": error_message(error)}
         seconds = round(time.perf_counter() - start)
         status.update(label=f"Estimación lista en {seconds} segundos", state="complete", expanded=False)
+    st.session_state.last_calls = result.llm.calls
     return {
         "kind": "estimation",
         "internal_report": result.internal_report,
@@ -212,6 +306,8 @@ except ValidationError as error:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+metrics_area = sidebar()
+
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         show(message)
@@ -228,3 +324,4 @@ if transcription:
         answer = {"role": "assistant", **estimate_reply(transcription)}
         show(answer, live=True)
     st.session_state.messages.append(answer)
+    show_metrics(metrics_area, st.session_state.get("last_calls"))

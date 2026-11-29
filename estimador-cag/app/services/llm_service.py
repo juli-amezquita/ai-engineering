@@ -116,6 +116,12 @@ class CallUsage:
     # Veces que se repitió porque la respuesta dejó de llegar. El intento cortado no devuelve el
     # uso de tokens, así que su costo no entra en estas cifras.
     retries: int = 0
+    label: str = ""  # qué llamada es: "Inventario", "Horas que faltaban", "Plan" o "Borrador"
+
+    @property
+    def total_input_tokens(self) -> int:
+        """Toda la entrada: la nueva, la que se escribió en la caché y la que se leyó de ella."""
+        return self.input_tokens + self.cache_creation_input_tokens + self.cache_read_input_tokens
 
     @property
     def estimated_cost_usd(self) -> float | None:
@@ -282,6 +288,7 @@ async def call_structured(
         output_tokens=usage.output_tokens,
         latency_ms=latency_ms,
         retries=retries,
+        label=label,
     )
     logger.info(
         "%s generado: modelo=%s entrada=%d caché escrita=%d caché leída=%d salida=%d "

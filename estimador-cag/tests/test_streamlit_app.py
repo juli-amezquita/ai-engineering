@@ -10,7 +10,12 @@ from types import SimpleNamespace
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from app.context.examples import ESTIMATION_EXAMPLES
 from app.services import estimation_service
+from app.services.inventory_service import get_hours_prompt, get_inventory_prompt
+from app.services.llm_service import CallUsage
+from app.services.plan_prompt import format_plan_example
+from app.services.plan_service import get_plan_prompt
 from app.services.planning import NotASoftwareProjectError
 from app.services.progress import (
     ProposalSoFar,
@@ -26,6 +31,14 @@ TRANSCRIPTION = (
     "seguridad de las canteras, con fotos y firma, en unos cuatro meses."
 )
 
+
+# Las llamadas de una estimación real del 2026-11-29: el inventario escribe su system prompt en la
+# caché y el plan, el suyo.
+CALLS = (
+    CallUsage("claude-haiku-5-5", 1_656, 7_938, 0, 9_013, 38_136, label="Inventario"),
+    CallUsage("claude-haiku-5-5", 3_418, 18_476, 0, 11_317, 48_495, label="Plan"),
+)
+LLM = SimpleNamespace(calls=CALLS)
 
 # El avance que manda el estimador falso, como lo mandaría el real mientras el modelo escribe.
 PROGRESS = [
@@ -59,6 +72,7 @@ def calls(monkeypatch):
         return SimpleNamespace(
             internal_report=f"# Informe interno {len(received)}\n\nPrecio: $263,044",
             client_proposal=f"# Propuesta {len(received)}",
+            llm=LLM,
         )
 
     monkeypatch.setattr(estimation_service, "estimate", fake_estimate)
@@ -102,7 +116,7 @@ def test_solo_deja_pasar_el_html_de_los_saltos_de_linea(monkeypatch):
     )
 
     async def with_html(transcription, scope_changes=None, on_event=None):
-        return SimpleNamespace(internal_report=report, client_proposal=report)
+        return SimpleNamespace(internal_report=report, client_proposal=report, llm=LLM)
 
     monkeypatch.setattr(estimation_service, "estimate", with_html)
     app = send(start(), TRANSCRIPTION)
@@ -151,6 +165,32 @@ def test_muestra_el_avance_mientras_el_modelo_escribe(calls):
     assert [expander.label for expander in app.expander if expander.label.startswith("Cómo se armó")] == [
         "Cómo se armó · 0 segundos"
     ]
+
+
+def test_el_panel_lateral_muestra_el_contexto_cag(calls):
+    app = start()
+
+    codes = [block.value for block in app.sidebar.code]
+    assert codes == [
+        get_inventory_prompt(),
+        get_plan_prompt(),
+        get_hours_prompt(),
+        *(format_plan_example(n, example) for n, example in enumerate(ESTIMATION_EXAMPLES, start=1)),
+    ]
+    assert all(block.value in get_plan_prompt() for block in app.sidebar.code[3:])  # las referencias van en el prompt
+    assert "Todavía no hay estimaciones." in [caption.value for caption in app.sidebar.caption]
+
+    app = send(app, TRANSCRIPTION)
+    metrics = next(block.value for block in app.sidebar.markdown if "de entrada" in block.value)
+    # la entrada suma la caché: el inventario tiene 1,656 tokens nuevos y 7,938 de su system prompt
+    assert "- **Inventario:** 9,594 de entrada, 9,013 de salida, 38.1 s" in metrics
+    assert "- **Plan:** 21,894 de entrada, 11,317 de salida, 48.5 s" in metrics
+    assert "- **Total:** 31,488 de entrada, 20,330 de salida, 86.6 s" in metrics
+    assert "26,414 tokens se escribieron en la caché" in metrics and "Costo estimado:" in metrics
+
+    # las métricas siguen ahí al escribir otro mensaje, aunque sea uno que no llega al modelo
+    app = send(app, "hola")
+    assert any("- **Inventario:** 9,594 de entrada" in block.value for block in app.sidebar.markdown)
 
 
 def test_un_texto_corto_no_llama_al_modelo(calls):

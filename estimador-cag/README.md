@@ -2,7 +2,7 @@
 
 El estimador lee la transcripción de una reunión con un cliente y devuelve dos documentos: un informe interno para la consultora, con las horas, los costos y los márgenes, y una propuesta de negocio para el cliente. Usa una arquitectura CAG (*Cache-Augmented Generation*): en lugar de buscar información en una base de datos, cada llamada al modelo lleva en su system prompt, las instrucciones fijas que el modelo recibe siempre, el catálogo de componentes y tres estimaciones de referencia de la consultora.
 
-Es el entregable de la sesión 3 del Máster en AI Engineering de LIDR. Parte del servicio de la sesión 2 y le suma una interfaz de chat con Streamlit, que todavía está en construcción. La consultora, los clientes y las cifras son ficticios: una consultora pequeña del sur de California que hace productos de RR. HH. y People Analytics para empresas de cemento, hormigón premezclado, áridos y minería.
+Es el entregable de la sesión 3 del Máster en AI Engineering de LIDR. Parte del servicio de la sesión 2 y le suma una interfaz de chat con Streamlit, con los tres niveles del ejercicio: el chat, la estimación escribiéndose en pantalla y un panel lateral con el contexto que recibe el modelo. La consultora, los clientes y las cifras son ficticios: una consultora pequeña del sur de California que hace productos de RR. HH. y People Analytics para empresas de cemento, hormigón premezclado, áridos y minería.
 
 ## Cómo funciona
 
@@ -69,6 +69,8 @@ uv run streamlit run streamlit_app.py
 Se abre en <http://localhost:8501>. Pegas la transcripción en el chat y la estimación se va escribiendo en pantalla. Un recuadro de estado dice en qué paso va, y dentro aparece lo que el modelo escribe mientras lo escribe: primero los requisitos que encuentra en la reunión, cada uno con su estado, y después el resumen del proyecto y la propuesta de valor. Entre medio se ven los pasos que hace Python, como el total de horas del catálogo. En alrededor de un minuto, el recuadro se cierra y aparecen dos pestañas: el informe interno y la propuesta para el cliente.
 
 Cada mensaje es una estimación nueva, y las anteriores siguen en pantalla hasta que recargas la página, con sus pasos en un desplegable cerrado. Mientras estima, la caja de texto se desactiva.
+
+El panel lateral muestra lo que recibe el modelo, de solo lectura. Arriba están los tres system prompts (el del inventario, el del plan y el corto que completa las horas que faltan) y las tres estimaciones de referencia, tal como entran al prompt del plan. Salen de las mismas funciones que usa el servicio, así que son exactamente los que se envían. Abajo están las métricas de la última estimación: el modelo y, para cada llamada y en total, los tokens de entrada y de salida y el tiempo, además del costo estimado. Los tokens de entrada incluyen el system prompt que se escribe en la caché del proveedor o se lee de ella, porque Anthropic los cuenta aparte, y sin ellos el inventario parecería tener 1,656 tokens de entrada cuando su system prompt solo ya tiene unos 7,900.
 
 No hace falta arrancar FastAPI. La interfaz llama directamente al mismo servicio que usa la API, así que el system prompt, el catálogo, las referencias y los cálculos son los mismos, y lee la clave del mismo `.env`. También valida la transcripción con las mismas reglas, entre 50 y 200,000 caracteres, y explica los errores en el chat.
 
@@ -292,7 +294,7 @@ Los tests no usan la clave real ni llaman a la API del proveedor: fijan una clav
 - la comparación con QSM y que las estimaciones de referencia salgan del catálogo sin que Python tenga que alargarlas;
 - los evaluadores de consistencia, con un modelo simulado;
 - el streaming: que el JSON del modelo se pueda leer cortado en cualquier punto, incluso en mitad de una tilde, que los avisos de cada paso lleguen en orden y que el texto vuelva a empezar si la llamada se repite;
-- la interfaz de chat, con `AppTest` de Streamlit y un estimador simulado: el avance mientras el modelo escribe, los dos informes, el historial después de varias estimaciones, que un texto corto no llegue al modelo, el mensaje cuando la transcripción no es un proyecto y que sin clave no se abra el chat.
+- la interfaz de chat, con `AppTest` de Streamlit y un estimador simulado: el avance mientras el modelo escribe, el panel lateral con los prompts exactos que usa el servicio y las métricas de cada llamada, los dos informes, el historial después de varias estimaciones, que un texto corto no llegue al modelo, el mensaje cuando la transcripción no es un proyecto y que sin clave no se abra el chat.
 
 El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en cada push a `mis-entregables` o a una rama `entregable-session-*`. Instala las dependencias exactas de `uv.lock`, pasa los tests y arranca el servidor de verdad para comprobar `/health` y `/docs`.
 
