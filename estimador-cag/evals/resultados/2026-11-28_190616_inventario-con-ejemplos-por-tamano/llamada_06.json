@@ -1,0 +1,237 @@
+{
+  "run": 6,
+  "ok": true,
+  "model": "claude-haiku-5-5",
+  "input_tokens": 3509,
+  "cache_creation_input_tokens": 1506,
+  "cache_read_input_tokens": 9741,
+  "output_tokens": 7762,
+  "latency_ms": 34475,
+  "estimated_cost_usd": 0.004518,
+  "calls": [
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 1656,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 9741,
+      "output_tokens": 7437,
+      "latency_ms": 31105,
+      "retries": 0,
+      "estimated_cost_usd": 0.003982
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 1853,
+      "cache_creation_input_tokens": 1506,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 325,
+      "latency_ms": 3370,
+      "retries": 0,
+      "estimated_cost_usd": 0.000536
+    }
+  ],
+  "completed": [
+    "Firma en pantalla por el supervisor y generación automática del certificado 5000-23, guardado en el sistema"
+  ],
+  "inventory": {
+    "is_software_project": true,
+    "not_software_reason": "",
+    "product_types": [
+      "incorporacion",
+      "formacion",
+      "seguridad_salud",
+      "encuestas",
+      "asistente_rrhh",
+      "analitica_personas"
+    ],
+    "platform": "web",
+    "platform_reason": "La reunión no pide una app nativa; pide una app para tablet que funcione sin conexión, lo que cubre una web instalable: \"lo que hagamos tiene que funcionar sin conexión\".",
+    "requirements": [
+      {
+        "description": "Módulos de formación de la Parte 46 de MSHA para personas nuevas, con videos cortos y cuestionarios, y seguimiento de la formación de cada tarea",
+        "status": "acordado",
+        "evidence": "La persona nueva hace los módulos de la Parte 46 en inglés o en español, con videos cortos y cuestionarios",
+        "component": "lecciones_y_cuestionarios",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Incluye varias variantes: módulos por tarea, cuestionarios y seguimiento del supervisor. Criterio M: flujo principal con variantes y configuración",
+        "custom_hours": []
+      },
+      {
+        "description": "La app en inglés y español",
+        "status": "acordado",
+        "evidence": "La persona nueva hace los módulos de la Parte 46 en inglés o en español",
+        "component": "varios_idiomas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Solo dos idiomas de interfaz y contenidos, igual que el ejemplo S",
+        "custom_hours": []
+      },
+      {
+        "description": "Uso sin conexión en las canteras, con sincronización al recuperar la señal, para cuestionarios y firmas",
+        "status": "acordado",
+        "evidence": "la cobertura es muy mala en varias, así que lo que hagamos tiene que funcionar sin conexión",
+        "component": "modo_sin_conexion",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Cuestionarios y firmas sin conexión con sincronización: igual que el ejemplo M",
+        "custom_hours": []
+      },
+      {
+        "description": "Firma en pantalla por el supervisor y generación automática del certificado 5000-23, guardado en el sistema",
+        "status": "acordado",
+        "evidence": "el supervisor marca en la tablet la formación de cada tarea y firma ahí mismo. El certificado 5000-23 se genera solo y queda guardado",
+        "component": "documentos_y_firmas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Generar un formulario PDF y firmarlo en pantalla con dos flujos: M por variantes",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 28
+          },
+          {
+            "role": "Frontend",
+            "hours": 18
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 6
+          },
+          {
+            "role": "QA",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "description": "Aviso antes de que venza el reciclaje anual de cada persona",
+        "status": "acordado",
+        "evidence": "Que avise antes de que venza el reciclaje anual de cada persona",
+        "component": "notificaciones",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Un recordatorio programado por vencimiento, como el ejemplo S",
+        "custom_hours": []
+      },
+      {
+        "description": "Panel por cantera con quién está al día, quién tiene formación pendiente y qué vence este mes, para enseñar en inspecciones",
+        "status": "acordado",
+        "evidence": "Un panel para mí, por cantera: quién está al día, quién tiene formación pendiente y qué vence este mes",
+        "component": "paneles_y_reportes",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Indicadores con filtro por cantera y varios estados de vencimiento: más que el ejemplo S",
+        "custom_hours": []
+      },
+      {
+        "description": "Asistente en la tablet que responde solo con los manuales de seguridad y procedimientos (unos 40 documentos), cita la fuente y deriva al supervisor si no hay respuesta",
+        "status": "acordado",
+        "evidence": "Nos gustaría un asistente en la tablet que responda con nuestros manuales de seguridad y procedimientos. Son unos 40 documentos.",
+        "component": "asistente_sobre_documentos",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Preguntas sobre manuales citando la fuente, como el ejemplo S; el conjunto de preguntas de evaluación entra en el componente",
+        "custom_hours": []
+      },
+      {
+        "description": "Encuesta corta a los 30, 60 y 90 días de cada persona nueva",
+        "status": "acordado",
+        "evidence": "un seguimiento a los 30, 60 y 90 días con una encuesta corta",
+        "component": "encuestas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Una encuesta corta en tres momentos, sin encuestas especiales: S",
+        "custom_hours": [
+          {
+            "role": "Full-stack",
+            "hours": 16
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "description": "Cruce de la rotación por cantera y por supervisor con la historia de altas y bajas de cada persona",
+        "status": "acordado",
+        "evidence": "cruzarlo con la rotación por cantera y por supervisor",
+        "component": "analitica_de_personas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Modelo de historia de personas con rotación por dos dimensiones y cruce con encuestas: M",
+        "custom_hours": [
+          {
+            "role": "Ingeniería de datos",
+            "hours": 40
+          },
+          {
+            "role": "Ciencia de datos",
+            "hours": 24
+          }
+        ]
+      },
+      {
+        "description": "Lectura de empleados desde el sistema de RR. HH. actual, que tiene API",
+        "status": "acordado",
+        "evidence": "El HRIS, que tiene API",
+        "component": "integracion_hris",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Solo lectura de empleados en una API existente, como el ejemplo S; el nombre del sistema no se dijo",
+        "custom_hours": []
+      },
+      {
+        "description": "Formación de riesgos del lugar para contratistas que entran a las canteras",
+        "status": "opcional",
+        "evidence": "los contratistas que entran a las canteras necesitan la formación de riesgos del lugar. Si se puede incluir, mejor, pero no es lo principal",
+        "component": "lecciones_y_cuestionarios",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Un curso de inducción con lecciones y cuestionario final: S. Es opcional y no es lo principal",
+        "custom_hours": []
+      },
+      {
+        "description": "Acompañamiento del piloto en dos canteras: formación de usuarios y preparación del despliegue",
+        "status": "condicionado",
+        "evidence": "Podríamos empezar con un piloto en dos canteras",
+        "component": "formacion_y_cambio",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Piloto en dos sedes con formación y preparación del despliegue: M. Depende de que se decida el piloto",
+        "custom_hours": [
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 24
+          }
+        ]
+      }
+    ],
+    "open_decisions": [
+      {
+        "question": "Alcance del primer despliegue: piloto en dos canteras o en todas",
+        "options": [
+          "piloto en dos canteras",
+          "todas las canteras"
+        ],
+        "assumed": "piloto en dos canteras",
+        "evidence": "Podríamos empezar con un piloto en dos canteras"
+      },
+      {
+        "question": "Tipo de acceso al sistema de RR. HH. actual",
+        "options": [
+          "API sencilla, solo lectura de empleados",
+          "lectura y escritura o datos de nómina"
+        ],
+        "assumed": "API sencilla, solo lectura de empleados",
+        "evidence": "El HRIS, que tiene API"
+      }
+    ],
+    "deadline": {
+      "amount": 4,
+      "unit": "meses",
+      "evidence": "en unos cuatro meses"
+    }
+  }
+}

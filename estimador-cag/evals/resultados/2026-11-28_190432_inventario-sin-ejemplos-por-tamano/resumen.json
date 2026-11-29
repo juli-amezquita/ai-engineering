@@ -1,0 +1,163 @@
+{
+  "etiqueta": "inventario-sin-ejemplos-por-tamano",
+  "config": {
+    "label": "inventario-sin-ejemplos-por-tamano",
+    "kind": "inventario",
+    "transcription": "transcripciones/onboarding_seguridad_canteras.txt",
+    "transcription_fingerprint": "402c1ff99f4f",
+    "scope_changes_fingerprint": null,
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "system_prompt_fingerprint": "b92849651e4d",
+    "git_commit": "fe59a0d",
+    "runs": 10,
+    "started_at": "2026-11-28T19:04:32"
+  },
+  "llamadas": 10,
+  "validas": 10,
+  "fallidas": [],
+  "cifras": {
+    "Horas base": {
+      "media": 1833.1,
+      "mediana": 1846.5,
+      "minimo": 1648,
+      "maximo": 1988,
+      "desviacion_estandar": 112.00243052918292,
+      "amplitud": 0.2063106796116505,
+      "cv": 0.06110001119916149
+    },
+    "Horas del catálogo": {
+      "media": 898.4,
+      "mediana": 888.0,
+      "minimo": 792,
+      "maximo": 1028,
+      "desviacion_estandar": 70.02729626525803,
+      "amplitud": 0.297979797979798,
+      "cv": 0.07794667883488204
+    },
+    "Horas a revisar (del modelo)": {
+      "media": 140.6,
+      "mediana": 117.0,
+      "minimo": 84,
+      "maximo": 306,
+      "desviacion_estandar": 63.53861468080301,
+      "amplitud": 2.642857142857143,
+      "cv": 0.45191048848366294
+    },
+    "Requisitos acordados": {
+      "media": 10.8,
+      "mediana": 11.0,
+      "minimo": 10,
+      "maximo": 12,
+      "desviacion_estandar": 0.6324555320336759,
+      "amplitud": 0.19999999999999996,
+      "cv": 0.05856069741052554
+    },
+    "Requisitos no acordados": {
+      "media": 2.0,
+      "mediana": 2.0,
+      "minimo": 0,
+      "maximo": 3,
+      "desviacion_estandar": 0.816496580927726,
+      "amplitud": null,
+      "cv": 0.408248290463863
+    }
+  },
+  "plataformas": {
+    "web": 10
+  },
+  "componentes": {
+    "cuentas_y_roles": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 5,
+        "M": 5
+      }
+    },
+    "archivos": {
+      "llamadas": 1,
+      "tamanos": {
+        "S": 1
+      }
+    },
+    "notificaciones": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "varios_idiomas": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "modo_sin_conexion": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 10
+      }
+    },
+    "lecciones_y_cuestionarios": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 9,
+        "S": 1
+      }
+    },
+    "integracion_hris": {
+      "llamadas": 4,
+      "tamanos": {
+        "M": 1,
+        "S": 3
+      }
+    },
+    "paneles_y_reportes": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 9,
+        "S": 1
+      }
+    },
+    "analitica_de_personas": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 9,
+        "S": 1
+      }
+    },
+    "encuestas": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "asistente_sobre_documentos": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 10
+      }
+    },
+    "documentos_y_firmas": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 2,
+        "M": 8
+      }
+    },
+    "formacion_y_cambio": {
+      "llamadas": 1,
+      "tamanos": {
+        "S": 1
+      }
+    },
+    "a_medida": {
+      "llamadas": 2,
+      "tamanos": {
+        "S": 1,
+        "M": 1
+      }
+    }
+  },
+  "costo_total_usd": 0.043
+}
