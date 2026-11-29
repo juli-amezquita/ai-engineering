@@ -9,15 +9,20 @@ Es lo que llama el router. Cada capa hace una sola cosa:
 
 La estimación en una sola llamada (llm_service.generate_draft) se mantiene como línea base del
 evaluador de consistencia: el resto del recorrido es el mismo.
+
+La interfaz de chat pasa `on_event` para mostrar el avance mientras el modelo escribe
+(app/services/progress.py). El endpoint no lo pasa, y la estimación es la misma.
 """
 
 from dataclasses import dataclass
 
 from app.services.catalog_hours import InventoryHours, inventory_hours
+from app.services.formatting import number
 from app.services.llm_service import DraftResult
 from app.services.plan_service import generate_draft_from_inventory
 from app.services.planning import build_plan
 from app.services.pricing import ProjectPricing, price_project
+from app.services.progress import EventCallback, StepDone, StepStarted, plural
 from app.services.report_builder import build_client_proposal, build_internal_report
 
 
@@ -46,6 +51,18 @@ def estimate_from_draft(llm: DraftResult) -> EstimationResult:
     )
 
 
-async def estimate(transcription: str, scope_changes: str | None = None) -> EstimationResult:
+async def estimate(
+    transcription: str, scope_changes: str | None = None, on_event: EventCallback | None = None
+) -> EstimationResult:
     """La estimación completa. `scope_changes` son los cambios de alcance de la consultora."""
-    return estimate_from_draft(await generate_draft_from_inventory(transcription, scope_changes))
+    llm = await generate_draft_from_inventory(transcription, scope_changes, on_event)
+    if on_event is None:
+        return estimate_from_draft(llm)
+    on_event(StepStarted("precio"))
+    result = estimate_from_draft(llm)
+    weeks = result.pricing.plan.duration_weeks
+    on_event(StepDone("precio", (
+        f"Cronograma de {plural(weeks, 'semana', 'semanas')} y precio de "
+        f"{number(result.pricing.statement.price)} USD"
+    )))
+    return result

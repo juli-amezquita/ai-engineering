@@ -8,8 +8,12 @@ Los componentes sin horas en el catálogo necesitan horas del modelo, y a veces 
 lista vacía. El esquema no puede exigir una lista con elementos (la API no admite esa restricción),
 así que Python lo comprueba: si a algún requisito acordado le faltan horas, una llamada corta pide
 solo esas horas. Si siguen faltando, el inventario falla en vez de dar una estimación incompleta.
+
+Con `on_event`, avisa el avance (app/services/progress.py): los requisitos a medida que el modelo
+los escribe y un resumen al terminar.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -17,8 +21,20 @@ from anthropic import transform_schema
 
 from app.schemas.inventory import MissingHours, ScopeInventory
 from app.services.catalog_hours import InventoryHours, inventory_hours, missing_hours
-from app.services.inventory_prompt import build_hours_prompt, build_inventory_prompt, format_missing
+from app.services.inventory_prompt import (
+    build_hours_prompt,
+    build_inventory_prompt,
+    format_missing,
+)
 from app.services.llm_service import CallUsage, EstimationError, call_structured
+from app.services.progress import (
+    EventCallback,
+    StepDone,
+    StepStarted,
+    plural,
+    requirements_so_far,
+    watch,
+)
 from app.services.prompt_builder import build_user_message
 
 
@@ -69,17 +85,42 @@ def fill_hours(inventory: ScopeInventory, positions: list[int], answer: MissingH
     return inventory.model_copy(update={"requirements": requirements})
 
 
+def inventory_summary(inventory: ScopeInventory) -> str:
+    """Por ejemplo: "15 requisitos: 12 acordados, 2 por confirmar y 1 excluido"."""
+    counts = Counter(requirement.status for requirement in inventory.requirements)
+    parts = [plural(counts["acordado"], "acordado", "acordados")]
+    pending = counts["opcional"] + counts["condicionado"]
+    if pending:
+        parts.append(f"{pending} por confirmar")
+    if counts["excluido"]:
+        parts.append(plural(counts["excluido"], "excluido", "excluidos"))
+    detail = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " y " + parts[-1]
+    return f"{plural(len(inventory.requirements), 'requisito', 'requisitos')}: {detail}"
+
+
 async def generate_inventory(
-    transcription: str, scope_changes: str | None = None
+    transcription: str, scope_changes: str | None = None, on_event: EventCallback | None = None
 ) -> InventoryResult:
     """Pide al modelo el inventario de alcance y completa las horas que falten."""
+    notify = on_event or (lambda event: None)
+    notify(StepStarted("inventario"))
     user_message = build_user_message(transcription, scope_changes)
     inventory, call = await call_structured(
-        get_inventory_prompt(), user_message, get_inventory_format(), ScopeInventory, "Inventario"
+        get_inventory_prompt(),
+        user_message,
+        get_inventory_format(),
+        ScopeInventory,
+        "Inventario",
+        on_text=watch(requirements_so_far, on_event),
     )
+    if inventory.is_software_project:  # si no lo es, la estimación se detiene después
+        notify(requirements_so_far(inventory.model_dump()))
+        notify(StepDone("inventario", inventory_summary(inventory)))
     positions = missing_hours(inventory)
     if not positions:
         return InventoryResult(inventory, (call,), scope_changes)
+
+    notify(StepStarted("horas_faltantes"))
 
     missing = [inventory.requirements[index] for index in positions]
     message = (
@@ -94,4 +135,5 @@ async def generate_inventory(
     if still_missing:
         raise EstimationError("El modelo no puso horas a: " + "; ".join(still_missing))
     completed = tuple(requirement.description for requirement in missing)
+    notify(StepDone("horas_faltantes", f"El modelo completó las horas de {plural(len(completed), 'requisito', 'requisitos')}"))
     return InventoryResult(inventory, (call, hours_call), scope_changes, completed)

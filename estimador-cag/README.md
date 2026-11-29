@@ -66,7 +66,9 @@ El `.env` nunca entra en git, y si falta la clave del proveedor elegido, el serv
 uv run streamlit run streamlit_app.py
 ```
 
-Se abre en <http://localhost:8501>. Pegas la transcripción en el chat y, en alrededor de un minuto, aparecen dos pestañas: el informe interno y la propuesta para el cliente. Cada mensaje es una estimación nueva, y las anteriores siguen en pantalla hasta que recargas la página. Mientras estima, la caja de texto se desactiva.
+Se abre en <http://localhost:8501>. Pegas la transcripción en el chat y la estimación se va escribiendo en pantalla. Un recuadro de estado dice en qué paso va, y dentro aparece lo que el modelo escribe mientras lo escribe: primero los requisitos que encuentra en la reunión, cada uno con su estado, y después el resumen del proyecto y la propuesta de valor. Entre medio se ven los pasos que hace Python, como el total de horas del catálogo. En alrededor de un minuto, el recuadro se cierra y aparecen dos pestañas: el informe interno y la propuesta para el cliente.
+
+Cada mensaje es una estimación nueva, y las anteriores siguen en pantalla hasta que recargas la página, con sus pasos en un desplegable cerrado. Mientras estima, la caja de texto se desactiva.
 
 No hace falta arrancar FastAPI. La interfaz llama directamente al mismo servicio que usa la API, así que el system prompt, el catálogo, las referencias y los cálculos son los mismos, y lee la clave del mismo `.env`. También valida la transcripción con las mismas reglas, entre 50 y 200,000 caracteres, y explica los errores en el chat.
 
@@ -166,6 +168,7 @@ estimador-cag/
 │   │   ├── pricing.py             # costos, precio, márgenes, caja, sensibilidad y controles
 │   │   ├── industry.py            # la comparación con los proyectos terminados de QSM
 │   │   ├── report_builder.py      # el informe interno y la propuesta para el cliente
+│   │   ├── progress.py            # el avance de una estimación, leído del JSON del modelo mientras llega
 │   │   └── formatting.py          # el formato de las cifras
 │   └── context/
 │       ├── catalog.py             # el catálogo de componentes: de aquí salen las horas
@@ -288,7 +291,8 @@ Los tests no usan la clave real ni llaman a la API del proveedor: fijan una clav
 - el plazo: el paso de meses a semanas, el ajuste de las etapas, las semanas que se mueven entre etapas antes de alargar, sin tocar el descubrimiento, y el aviso cuando el equipo no cabe;
 - la comparación con QSM y que las estimaciones de referencia salgan del catálogo sin que Python tenga que alargarlas;
 - los evaluadores de consistencia, con un modelo simulado;
-- la interfaz de chat, con `AppTest` de Streamlit y un estimador simulado: los dos informes, el historial después de varias estimaciones, que un texto corto no llegue al modelo, el mensaje cuando la transcripción no es un proyecto y que sin clave no se abra el chat.
+- el streaming: que el JSON del modelo se pueda leer cortado en cualquier punto, incluso en mitad de una tilde, que los avisos de cada paso lleguen en orden y que el texto vuelva a empezar si la llamada se repite;
+- la interfaz de chat, con `AppTest` de Streamlit y un estimador simulado: el avance mientras el modelo escribe, los dos informes, el historial después de varias estimaciones, que un texto corto no llegue al modelo, el mensaje cuando la transcripción no es un proyecto y que sin clave no se abra el chat.
 
 El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en cada push a `mis-entregables` o a una rama `entregable-session-*`. Instala las dependencias exactas de `uv.lock`, pasa los tests y arranca el servidor de verdad para comprobar `/health` y `/docs`.
 
@@ -302,6 +306,7 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 - **Prompt caching en los dos system prompts.** El proveedor guarda la parte del prompt que se repite (unos 7,900 tokens en el del inventario y 18,500 en el del plan), y las llamadas siguientes pagan esa parte a una décima del precio.
 - **`AsyncAnthropic` con `await`**, la versión asíncrona del cliente, para que FastAPI pueda atender otras peticiones mientras espera al modelo.
 - **La interfaz de chat importa el servicio en vez de llamar a la API.** Basta un `streamlit run`, y el system prompt es el mismo de la API por construcción. Es también lo que pide el ejercicio de la sesión 3: conectar Streamlit sin wrapper, para ver el acoplamiento antes de resolverlo en clase. Como el servicio es asíncrono y Streamlit no, cada estimación corre con `asyncio.run`. La interfaz no tiene lógica de negocio, así que cambiarla por otra solo tocaría `streamlit_app.py`.
+- **En el streaming se ve lo que escribe el modelo, pero legible.** El ejercicio pide ver la estimación "escribiéndose" token a token, y el modelo no escribe el informe: devuelve JSON y el informe lo arma Python al final. Mostrar ese JSON sería ilegible, y una tercera llamada para redactar un resumen costaría más tiempo y podría cambiar cifras. Por eso `app/services/progress.py` lee el JSON mientras llega, aunque esté incompleto, y la interfaz muestra los requisitos y la propuesta de valor a medida que el modelo los escribe. Es el texto real del modelo, sin llamadas extra, y deja ver desde el principio cómo leyó el alcance. Los mismos avisos servirán para el endpoint con streaming de la clase. La API y el evaluador no los piden, y su estimación es la misma.
 - **Tres minutos sin datos y la llamada se da por colgada.** El SDK de Anthropic espera 600 segundos sin recibir datos, y en una tanda del evaluador cuatro de diez llamadas tardaron 10 minutos en fallar (`evals/resultados/2026-11-25_131801_estimacion-con-plazo`). Tampoco puede ser un tiempo corto, porque mientras el modelo piensa la API no manda nada: en una estimación medida, ese silencio duró 23 y 25 segundos. Con 180 segundos (`LLM_TIMEOUT_SECONDS`), una llamada colgada falla a los 3 minutos y cabe incluso una respuesta que use pensando los 32,000 tokens de `max_tokens`. Si la respuesta deja de llegar a mitad de camino, el SDK no la repite, así que `llm_service` la repite una vez, y si vuelve a colgarse, la API responde 504. Cada llamada registra cuántas veces se repitió (`retries`).
 - **La configuración se carga tarde.** Importar la app no necesita la clave, pero el servidor no arranca sin ella.
 - **Los logs no guardan las transcripciones.** `LOG_LEVEL` solo afecta a la aplicación, y las librerías solo muestran advertencias, para que las transcripciones, que traen datos de empleados, no terminen en el log.

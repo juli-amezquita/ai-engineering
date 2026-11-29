@@ -3,7 +3,8 @@
 - Las variables de entorno se fijan con una clave falsa y el `.env` no se lee, así que los tests
   dan lo mismo en local y en CI, donde no hay `.env`.
 - `fake_anthropic` sustituye el cliente de Anthropic por uno simulado que devuelve la respuesta
-  que se le dé, o lanza la excepción que se le dé.
+  que se le dé, o lanza la excepción que se le dé. Si se pide el texto en streaming, lo entrega
+  en fragmentos.
 """
 
 from types import SimpleNamespace
@@ -70,6 +71,19 @@ class FakeStream:
         if isinstance(self.response, BaseException):  # la respuesta se cortó a mitad
             raise self.response
         return self.response
+
+    @property
+    def text_stream(self):
+        """El texto de la respuesta en fragmentos de 40 caracteres, como llegaría de la API."""
+        return self._fragments()
+
+    async def _fragments(self):
+        if isinstance(self.response, BaseException):  # empieza a llegar y se corta
+            yield '{"project_name": "Formación de segu'
+            raise self.response
+        text = "".join(block.text for block in self.response.content if block.type == "text")
+        for start in range(0, len(text), 40):
+            yield text[start:start + 40]
 
 
 class FakeMessages:

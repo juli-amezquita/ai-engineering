@@ -12,6 +12,13 @@ from streamlit.testing.v1 import AppTest
 
 from app.services import estimation_service
 from app.services.planning import NotASoftwareProjectError
+from app.services.progress import (
+    ProposalSoFar,
+    Requirement,
+    RequirementsSoFar,
+    StepDone,
+    StepStarted,
+)
 
 APP = str(Path(__file__).resolve().parent.parent / "streamlit_app.py")
 TRANSCRIPTION = (
@@ -20,13 +27,35 @@ TRANSCRIPTION = (
 )
 
 
+# El avance que manda el estimador falso, como lo mandaría el real mientras el modelo escribe.
+PROGRESS = [
+    StepStarted("inventario"),
+    RequirementsSoFar((Requirement("Registro de inspecciones con fot", None),)),
+    RequirementsSoFar((
+        Requirement("Registro de inspecciones con fotos y firma", "acordado"),
+        Requirement("Panel web para Seguridad", "opcional"),
+    )),
+    StepDone("inventario", "2 requisitos: 1 acordado y 1 por confirmar"),
+    StepDone("horas", "612 horas base"),
+    StepStarted("plan"),
+    ProposalSoFar((("Resumen del proyecto", "Una app para regis"),)),
+    ProposalSoFar((("Resumen del proyecto", "Una app para registrar inspecciones en las canteras."),)),
+    StepDone("plan", "3 etapas en 17 semanas, como las propuso el modelo"),
+    StepStarted("precio"),
+    StepDone("precio", "Cronograma de 17 semanas y precio de 98,400 USD"),
+]
+
+
 @pytest.fixture
 def calls(monkeypatch):
     """Sustituye el estimador por uno falso y guarda con qué transcripciones lo llamaron."""
     received = []
 
-    async def fake_estimate(transcription, scope_changes=None):
+    async def fake_estimate(transcription, scope_changes=None, on_event=None):
         received.append(transcription)
+        if on_event is not None:
+            for event in PROGRESS:
+                on_event(event)
         return SimpleNamespace(
             internal_report=f"# Informe interno {len(received)}\n\nPrecio: $263,044",
             client_proposal=f"# Propuesta {len(received)}",
@@ -72,7 +101,7 @@ def test_solo_deja_pasar_el_html_de_los_saltos_de_linea(monkeypatch):
         "| 2. Piloto | <script>alert(1)</script><img src=x onerror=alert(2)><br onclick=alert(3)> |"
     )
 
-    async def with_html(transcription, scope_changes=None):
+    async def with_html(transcription, scope_changes=None, on_event=None):
         return SimpleNamespace(internal_report=report, client_proposal=report)
 
     monkeypatch.setattr(estimation_service, "estimate", with_html)
@@ -97,6 +126,33 @@ def test_el_historial_sigue_en_pantalla_despues_de_varias_estimaciones(calls):
     assert "# Propuesta 1" in texts and "# Propuesta 2" in texts
 
 
+def test_muestra_el_avance_mientras_el_modelo_escribe(calls):
+    app = send(start(), TRANSCRIPTION)
+
+    assert not app.exception
+    status = app.status[0]
+    assert status.label.startswith("Estimación lista en") and status.label.endswith("segundos")
+    texts = [block.value for block in app.markdown]
+    steps = next(text for text in texts if text.startswith("- ✓ "))
+    for summary in ("2 requisitos: 1 acordado y 1 por confirmar", "612 horas base", "3 etapas en 17 semanas",
+                    "precio de 98,400 USD"):
+        assert summary in steps
+    # cada zona muestra la última versión de lo que el modelo escribió
+    assert (
+        "**Requisitos que encontró el modelo**\n\n"
+        "- Registro de inspecciones con fotos y firma · *acordado*\n"
+        "- Panel web para Seguridad · *opcional, por confirmar*"
+    ) in texts
+    assert "**Resumen del proyecto**\n\nUna app para registrar inspecciones en las canteras." in texts
+    assert not any(text.endswith("con fot") for text in texts)  # la versión a medias se reemplazó
+
+    # en el historial, los pasos quedan en un desplegable cerrado
+    app = send(app, TRANSCRIPTION + " Y con un panel web.")
+    assert [expander.label for expander in app.expander if expander.label.startswith("Cómo se armó")] == [
+        "Cómo se armó · 0 segundos"
+    ]
+
+
 def test_un_texto_corto_no_llama_al_modelo(calls):
     app = send(start(), "hola")
 
@@ -105,7 +161,7 @@ def test_un_texto_corto_no_llama_al_modelo(calls):
 
 
 def test_explica_que_la_transcripcion_no_es_un_proyecto(monkeypatch):
-    async def not_a_project(transcription, scope_changes=None):
+    async def not_a_project(transcription, scope_changes=None, on_event=None):
         raise NotASoftwareProjectError("habla de un evento, no de software")
 
     monkeypatch.setattr(estimation_service, "estimate", not_a_project)
@@ -113,6 +169,7 @@ def test_explica_que_la_transcripcion_no_es_un_proyecto(monkeypatch):
 
     assert not app.exception
     assert "no describe un proyecto de software" in app.error[0].value
+    assert app.status[0].label == "La estimación no se pudo completar"
 
 
 def test_sin_api_key_no_abre_el_chat(monkeypatch, calls):

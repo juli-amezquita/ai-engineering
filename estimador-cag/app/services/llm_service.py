@@ -20,6 +20,9 @@ Decisiones:
   real se cortó. Por encima de unos 21,000, el SDK exige streaming, porque la llamada podría
   pasar de 10 minutos.
 - La respuesta se lee uniendo los bloques de texto: el primero puede ser de thinking.
+- Quien quiera ver la respuesta mientras llega (la interfaz de chat) pasa `on_text`: recibe el
+  texto acumulado con cada fragmento nuevo, y un texto vacío si la llamada vuelve a empezar. La
+  respuesta se valida igual, cuando termina.
 - Prompt caching en el system prompt: es idéntico en cada llamada, y al reutilizarlo se paga
   una décima parte del precio de entrada.
 - Un tiempo de espera de 180 segundos sin recibir datos (`LLM_TIMEOUT_SECONDS`), en lugar de los
@@ -36,6 +39,7 @@ Decisiones:
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import TypeVar
@@ -52,6 +56,9 @@ from app.services.prompt_builder import build_system_prompt, build_user_message
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
+
+# Recibe el texto que el modelo lleva escrito, cada vez que llega un fragmento.
+TextCallback = Callable[[str], None]
 
 MAX_TOKENS = 32_000
 CONNECT_TIMEOUT_SECONDS = 5.0  # el del SDK: para abrir la conexión, 5 segundos bastan
@@ -194,8 +201,13 @@ def get_output_format() -> dict:
     return {"type": "json_schema", "schema": transform_schema(EstimationDraft)}
 
 
-async def _stream(system_prompt: str, user_message: str, output_format: dict):
-    """Un intento de la llamada, con streaming: devuelve el mensaje completo."""
+async def _stream(
+    system_prompt: str, user_message: str, output_format: dict, on_text: TextCallback | None = None
+):
+    """Un intento de la llamada, con streaming: devuelve el mensaje completo.
+
+    Con `on_text`, va pasando el texto acumulado a medida que llega (sin el thinking).
+    """
     async with get_client().messages.stream(
         model=get_settings().LLM_MODEL,
         max_tokens=MAX_TOKENS,
@@ -203,23 +215,36 @@ async def _stream(system_prompt: str, user_message: str, output_format: dict):
         messages=[{"role": "user", "content": user_message}],
         output_config={"format": output_format},
     ) as stream:
+        if on_text is not None:
+            text = ""
+            async for fragment in stream.text_stream:
+                text += fragment
+                on_text(text)
         return await stream.get_final_message()
 
 
 async def call_structured(
-    system_prompt: str, user_message: str, output_format: dict, schema: type[T], label: str
+    system_prompt: str,
+    user_message: str,
+    output_format: dict,
+    schema: type[T],
+    label: str,
+    on_text: TextCallback | None = None,
 ) -> tuple[T, CallUsage]:
     """Una llamada con structured outputs: el system prompt va cacheado y la respuesta se valida.
 
     La usan el borrador de la estimación y el inventario de alcance. `label` solo sirve para el log.
-    Si la respuesta deja de llegar a mitad, la llamada se repite `MID_RESPONSE_RETRIES` veces.
+    Si la respuesta deja de llegar a mitad, la llamada se repite `MID_RESPONSE_RETRIES` veces, y
+    `on_text`, si lo hay, recibe un texto vacío para empezar de nuevo.
     """
     settings = get_settings()
     start = time.perf_counter()
     retries = 0
     while True:
         try:
-            response = await _stream(system_prompt, user_message, output_format)
+            if on_text is not None and retries:
+                on_text("")
+            response = await _stream(system_prompt, user_message, output_format, on_text)
             break
         except httpx2.TimeoutException as error:
             # La respuesta empezó y dejó de llegar: el SDK no la reintenta ni la convierte.
