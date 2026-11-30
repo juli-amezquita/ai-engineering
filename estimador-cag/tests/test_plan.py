@@ -153,6 +153,11 @@ def test_internal_report_shows_where_the_hours_come_from():
     assert "- Las etapas del modelo sumaban 11 semanas: Python las ajustó al plazo en la misma proporción." in report
     assert "- El cronograma cumple el plazo." in report
     assert "| Encuestas a empleados (S): Requisito de encuestas | a revisar | 30 |" in report
+    # la referencia de los tamaños, para quien lee el informe
+    assert "**Convención de tamaños.**" in report
+    assert "- **S:** primera versión, solo lo esencial. Son las horas base." in report
+    assert "- **M:** con variantes, configuración o varios tipos de usuario. El doble de S." in report
+    assert "- **L:** producto completo, con casos límite y pulido. El triple de S." in report
     assert "**Decisiones abiertas, estimadas con un supuesto:**" in report
     assert result.hours is not None and result.hours.base_hours == result.pricing.base_hours
 

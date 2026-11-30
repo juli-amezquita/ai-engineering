@@ -88,6 +88,23 @@ def test_rate_is_capped_at_the_market_price():
     assert any(check.status == WARNING and "tope" in check.text for check in pricing.checks)
 
 
+def test_alerts_are_only_what_depends_on_the_estimate():
+    """El margen del 30 %, el tope de 150 USD/h y el rango de tarifas son política de la empresa: van
+    como contexto en su sección, no como alertas, y las alertas salen una sola vez, en el resumen."""
+    pricing = pricing_of(ESTIMATION_EXAMPLES[1].draft)  # 120.23 USD/h, un punto sin decidir
+    warnings = [check.text for check in pricing.checks if check.status == WARNING]
+    assert warnings and all("sin decidir" in text for text in warnings)
+
+    report = build_internal_report(pricing)
+    assert all(report.count(text) == 1 for text in warnings)
+    controls = report[report.index("## 17. "):report.index("## 18. ")]
+    assert "⚠️" not in controls and "Las alertas están en el resumen (sección 1)" in controls
+    assert "no pasa del tope de 150 USD/h" in controls
+    assert "es la política de la empresa para todas las estimaciones" in report
+    assert "un 19.8 % por debajo del tope. Ese es el espacio que hay para subir el precio" in report
+    assert "Quedan fuera del rango de 75 a 175 USD/h de las consultoras pequeñas" in report
+
+
 def test_not_a_software_project_is_rejected():
     data = ESTIMATION_EXAMPLES[0].draft.model_dump()
     reason = "Es una reunión de presupuesto anual."

@@ -15,7 +15,7 @@ from app.context.benchmarks import (
     QSM_TYPICAL_MONTHS,
     TYPICAL_GROWTH,
 )
-from app.context.catalog import PLATFORM_NAMES
+from app.context.catalog import PLATFORM_NAMES, SIZE_FACTORS
 from app.context.cost_model import (
     COLLECTION_DAYS,
     CONTINGENCY_RATE,
@@ -32,6 +32,9 @@ from app.context.cost_model import (
     PAYMENT_MILESTONES,
     PROPOSAL_VALIDITY_DAYS,
     ROLES,
+    SMALL_AGENCY_NET_MARGIN,
+    SMALL_FIRM_RATE_RANGE_USD,
+    SPECIALIZED_AGENCY_NET_MARGIN,
     TARGET_NET_MARGIN,
     UNITED_STATES,
 )
@@ -103,6 +106,30 @@ def _statement_rows(pricing: ProjectPricing) -> list[str]:
     return out
 
 
+# La convención de tamaños, en pocas palabras, para quien lee el informe.
+SIZE_SUMMARY = {
+    "S": "primera versión, solo lo esencial",
+    "M": "con variantes, configuración o varios tipos de usuario",
+    "L": "producto completo, con casos límite y pulido",
+}
+SIZE_FACTOR_NAMES = {1.0: "Son las horas base", 2.0: "El doble de S", 3.0: "El triple de S"}
+
+
+def _size_reference() -> list[str]:
+    """Qué significan S, M y L, como convención informativa."""
+    lines = [
+        (
+            "**Convención de tamaños.** El modelo elige el tamaño de cada componente y Python calcula sus "
+            "horas, porque así la estimación varía mucho menos que cuando el modelo ponía las horas."
+        ),
+        "",
+    ]
+    for size, summary in SIZE_SUMMARY.items():
+        factor = SIZE_FACTOR_NAMES.get(SIZE_FACTORS[size], f"×{SIZE_FACTORS[size]:g}")
+        lines.append(f"- **{size}:** {summary}. {factor}.")
+    return [*lines, ""]
+
+
 def _hours_origin(inventory: ScopeInventory, breakdown: InventoryHours) -> list[str]:
     """De dónde sale cada hora: el catálogo o, si no tiene referencia, el modelo."""
     w = [
@@ -115,6 +142,7 @@ def _hours_origin(inventory: ScopeInventory, breakdown: InventoryHours) -> list[
     ]
     w += [f"| {line.name} | {line.kind} | {number(line.total)} | {line.basis} |" for line in breakdown.lines]
     w += [f"| **Total, sin imprevistos** | | **{number(breakdown.base_hours)}** | |", ""]
+    w += _size_reference()
     review = [line for line in breakdown.lines if line.kind == REVIEW]
     if review:
         w += ["**Horas que puso el modelo.** Revísalas antes de enviar la propuesta:", ""]
@@ -343,11 +371,29 @@ def build_internal_report(
     add("")
     add(f"El resto de los honorarios, {usd(pricing.overhead_client_amount)}, es la línea de gastos generales de la propuesta (sección 9).")
     add("")
+    low, high = SMALL_FIRM_RATE_RANGE_USD
+    outside = [line for line in pricing.lines if not low <= line.client_rate <= high]
+    if outside:
+        detail = ", ".join(f"{line.role.name} ({rate(line.client_rate)})" for line in outside)
+        add(
+            f"Quedan fuera del rango de {low} a {high} USD/h de las consultoras pequeñas (Cleveroad): {detail}. "
+            "Es así por el modelo de costos de la empresa, no por este proyecto. En la propuesta, las tarifas más "
+            "bajas pueden dejar ver que ese perfil trabaja desde un país de menor costo, y las más altas invitan a negociar."
+        )
+        add("")
 
     # 7. Estado de resultados
     add("## 7. Estado de resultados del proyecto")
     add("")
     w.extend(_statement_rows(pricing))
+    add("")
+    low_margin, high_margin = SPECIALIZED_AGENCY_NET_MARGIN
+    add(
+        f"El margen neto del {pct(TARGET_NET_MARGIN, 0)} es la política de la empresa para todas las estimaciones. Es más del "
+        f"doble de la media de las agencias pequeñas ({pct(SMALL_AGENCY_NET_MARGIN, 0)}) y queda dentro del "
+        f"{low_margin * 100:.0f}-{high_margin * 100:.0f} % de las consultoras especializadas (Promethean, vía Haus Advisors). "
+        "Es alcanzable sobre todo porque los contratistas solo cobran las horas trabajadas."
+    )
     add("")
     add("**Gastos reembolsables, a coste:**")
     add("")
@@ -362,23 +408,28 @@ def build_internal_report(
     add("## 8. Precio frente al mercado")
     add("")
     gap = 1 - pricing.rate / MAX_BLENDED_RATE_USD
+    add(
+        f"El precio sale del margen del {pct(TARGET_NET_MARGIN, 0)}, con un tope de {MAX_BLENDED_RATE_USD:.0f} USD/h de tarifa "
+        "media: lo que cobra una consultora pequeña, que la empresa no supera."
+    )
+    add("")
     if gap > 0.0005:
         add(
-            f"La tarifa media del proyecto es de {rate(pricing.rate)} USD por hora con imprevistos, un {pct(gap)} por debajo de "
-            f"los {MAX_BLENDED_RATE_USD:.0f} USD/h que cobra una consultora pequeña."
+            f"La tarifa media del proyecto es de {rate(pricing.rate)} USD por hora con imprevistos, un {pct(gap)} por debajo del tope. "
+            "Ese es el espacio que hay para subir el precio en una negociación sin pasar del tope:"
         )
     else:
-        add(f"La tarifa media del proyecto es de {rate(pricing.rate)} USD por hora con imprevistos, el tope de mercado de una consultora pequeña.")
+        add(f"La tarifa media del proyecto es de {rate(pricing.rate)} USD por hora con imprevistos, justo en el tope.")
     add("")
     if pricing.capped:
         add(
             f"Para dejar el {pct(TARGET_NET_MARGIN, 0)} haría falta una tarifa media de {rate(pricing.rate_for_target)} USD/h. "
-            f"Se aplica el tope de mercado y el margen neto queda en un {pct(s.net_margin)}."
+            f"Se aplica el tope y el margen neto queda en un {pct(s.net_margin)}."
         )
         add("")
     elif pricing.market_alternative is not None:
         alternative = pricing.market_alternative
-        add(f"| Concepto | Precio con margen del {pct(TARGET_NET_MARGIN, 0)} | Precio de mercado ({MAX_BLENDED_RATE_USD:.0f} USD/h) |")
+        add(f"| Concepto | Precio con margen del {pct(TARGET_NET_MARGIN, 0)} | Precio al tope ({MAX_BLENDED_RATE_USD:.0f} USD/h) |")
         add("|---|---|---|")
         add(f"| Precio total | {number(s.price)} | {number(alternative.price)} |")
         add(f"| Utilidad neta | {number(s.net_profit)} | {number(alternative.net_profit)} |")
@@ -551,8 +602,12 @@ def build_internal_report(
     # 17. Controles
     add("## 17. Controles de coherencia")
     add("")
+    if warnings:
+        add("Las alertas están en el resumen (sección 1). Estos son los controles que pasaron y los datos informativos:")
+        add("")
     for check in pricing.checks:
-        add(f"- {STATUS_ICON[check.status]} {check.text}")
+        if check.status != WARNING:
+            add(f"- {STATUS_ICON[check.status]} {check.text}")
     add("")
 
     # 18. Riesgos

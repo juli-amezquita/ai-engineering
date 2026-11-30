@@ -106,7 +106,7 @@ Para guardar los dos documentos en archivos:
 python3 -c 'import json; r = json.load(open("respuesta.json")); open("informe_interno.md", "w").write(r["estimation"]); open("propuesta.md", "w").write(r["client_proposal"]); print(r["summary"])'
 ```
 
-Si no tienes una API key, en [`ejemplos-de-salida/`](ejemplos-de-salida/) está la salida de una estimación real del 2026-11-29, hecha con el código de esta versión: la respuesta completa, el informe interno y la propuesta. Salió de 17 semanas, 1,759 horas base y 260,239 USD.
+Si no tienes una API key, en [`ejemplos-de-salida/`](ejemplos-de-salida/) está la salida de una estimación real del 2026-11-29, hecha con el código de esta versión: la respuesta completa, el informe interno y la propuesta. Salió de 17 semanas, 1,856 horas base y 276,224 USD, con solo dos alertas, las dos de esa reunión.
 
 ### Qué recibe y qué devuelve la API
 
@@ -304,6 +304,7 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 - **El modelo no hace cálculos.** Con *structured outputs*, el modelo clasifica el alcance, organiza las etapas y redacta; las horas salen del catálogo, y Python valida y calcula todo lo demás. Por eso las cifras siempre cuadran.
 - **Dos llamadas en vez de una.** Clasificar el alcance y organizar el proyecto son tareas distintas, y separarlas deja ver qué varía en cada una. Cuesta una llamada más y algo más de espera. La estimación en una sola llamada sigue en `llm_service.generate_draft`, como línea base del evaluador.
 - **El plazo del cliente fija la duración**, porque es la fecha que el cliente necesita, y repartir el trabajo en todo el plazo deja más holgura que terminar antes con más carga por semana. Si alguien no cabe, mover semanas entre etapas cumple el plazo con el mismo equipo y las mismas horas. El descubrimiento nunca pierde semanas, porque acortarlo no cambia las horas, pero deja menos tiempo de calendario para analizar y diseñar.
+- **Las alertas son solo lo que depende de cada estimación.** El informe interno avisa lo que pide una acción en este proyecto, como un punto de alcance sin decidir, un cronograma comprimido o alargado, o poco esfuerzo en análisis y diseño. Lo que es política de la empresa y saldría igual en todas las estimaciones va como contexto en su sección: el margen del 30 % en el estado de resultados, el tope de 150 USD/h y el espacio para negociar hasta él en el precio frente al mercado, y las tarifas por perfil fuera del rango de las consultoras pequeñas en los costos laborales. Las alertas salen una sola vez, en el resumen, y los controles de coherencia muestran solo los que pasaron.
 - **El system prompt no lleva dinero.** No tiene tarifas, costos, márgenes ni ubicaciones: el modelo no los necesita, y así no pueden aparecer en la propuesta.
 - **Prompt caching en los dos system prompts.** El proveedor guarda la parte del prompt que se repite (unos 7,900 tokens en el del inventario y 18,500 en el del plan), y las llamadas siguientes pagan esa parte a una décima del precio.
 - **`AsyncAnthropic` con `await`**, la versión asíncrona del cliente, para que FastAPI pueda atender otras peticiones mientras espera al modelo.

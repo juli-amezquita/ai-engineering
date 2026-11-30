@@ -20,6 +20,11 @@ Los controles también comparan la estimación con los datos de la industria
 (app/services/industry.py): si el cronograma queda comprimido frente a lo que dura un proyecto
 típico con ese esfuerzo y si el esfuerzo en análisis y diseño llega al 20 %. La sensibilidad
 incluye el crecimiento típico del esfuerzo según QSM. Nada de eso cambia el precio.
+
+Las alertas (WARNING) son solo lo que depende de cada estimación y pide una acción. Lo que es
+política de la empresa y sale igual en todas, como el margen del 30 %, la tarifa por debajo del
+tope de 150 USD/h o las tarifas por perfil fuera del rango de las consultoras pequeñas, va como
+contexto en su sección del informe interno (app/services/report_builder.py), no como alerta.
 """
 
 from collections import defaultdict
@@ -46,9 +51,6 @@ from app.context.cost_model import (
     MAX_BLENDED_RATE_USD,
     PAYMENT_MILESTONES,
     ROLES,
-    SMALL_AGENCY_NET_MARGIN,
-    SMALL_FIRM_RATE_RANGE_USD,
-    SPECIALIZED_AGENCY_NET_MARGIN,
     TARGET_NET_MARGIN,
     Role,
     month_of_day,
@@ -348,24 +350,15 @@ def _checks(pricing: "ProjectPricing") -> tuple[Check, ...]:
     if pricing.capped:
         checks.append(Check(WARNING, (
             f"Para dejar un margen neto del {pct(TARGET_NET_MARGIN, 0)} haría falta una tarifa media de "
-            f"{pricing.rate_for_target:,.2f} USD/h, por encima del tope de mercado de {MAX_BLENDED_RATE_USD:.0f} "
-            f"USD/h. Con el tope, el margen neto queda en un {pct(statement.net_margin)}."
+            f"{pricing.rate_for_target:,.2f} USD/h, por encima del tope de {MAX_BLENDED_RATE_USD:.0f} USD/h que "
+            f"cobra una consultora pequeña. Con el tope, el margen neto queda en un {pct(statement.net_margin)}."
         )))
     else:
         checks.append(Check(OK, f"El margen neto es del {pct(statement.net_margin)}, el objetivo de la empresa."))
     checks.append(Check(OK, (
-        f"La tarifa media, {pricing.rate:,.2f} USD por hora con imprevistos, no pasa de "
-        f"{MAX_BLENDED_RATE_USD:.0f} USD/h."
+        f"La tarifa media, {pricing.rate:,.2f} USD por hora con imprevistos, no pasa del tope de "
+        f"{MAX_BLENDED_RATE_USD:.0f} USD/h que cobra una consultora pequeña."
     )))
-    if pricing.market_alternative is not None:
-        gap = 1 - pricing.rate / MAX_BLENDED_RATE_USD
-        if gap >= 0.05:
-            alternative = pricing.market_alternative
-            checks.append(Check(WARNING, (
-                f"La tarifa media queda un {pct(gap)} por debajo del mercado. Cobrando {MAX_BLENDED_RATE_USD:.0f} "
-                f"USD/h, la utilidad neta subiría a {alternative.net_profit:,} USD (margen del "
-                f"{pct(alternative.net_margin)}): fijar el precio por el margen objetivo deja ese dinero en la mesa."
-            )))
     peak_role = max(plan.weekly_hours, key=plan.peak_dedication)
     checks.append(Check(OK, (
         f"Nadie pasa del 100 % de dedicación en ninguna semana. La más alta es la de {peak_role}, "
@@ -404,21 +397,6 @@ def _checks(pricing: "ProjectPricing") -> tuple[Check, ...]:
         checks.append(Check(WARNING, f"Se facturan por debajo de su costo con imprevistos: {', '.join(below_cost)}."))
     else:
         checks.append(Check(OK, "Todas las tarifas al cliente cubren el costo de su perfil y sus imprevistos."))
-    low, high = SMALL_FIRM_RATE_RANGE_USD
-    outside = [line for line in pricing.lines if not low <= line.client_rate <= high]
-    if outside:
-        detail = ", ".join(f"{line.role.name} {line.client_rate:,.2f}" for line in outside)
-        checks.append(Check(WARNING, (
-            f"Tarifas fuera del rango de {low}-{high} USD/h de las consultoras pequeñas (Cleveroad): {detail}. "
-            "Las más bajas pueden dejar ver que ese perfil trabaja desde un país de menor costo; las más altas "
-            "invitan a negociar."
-        )))
-    low_margin, high_margin = SPECIALIZED_AGENCY_NET_MARGIN
-    checks.append(Check(WARNING, (
-        f"Un margen neto del {pct(TARGET_NET_MARGIN, 0)} es alto: más del doble de la media de las agencias pequeñas "
-        f"({pct(SMALL_AGENCY_NET_MARGIN, 0)}), aunque dentro del {low_margin * 100:.0f}-{high_margin * 100:.0f} % de las especializadas "
-        "(Promethean, vía Haus Advisors). Es alcanzable sobre todo porque los contratistas solo cobran las horas trabajadas."
-    )))
     checks.append(Check(INFO, (
         f"La empresa adelanta hasta {pricing.max_cash_needed:,} USD de caja antes de cobrar los hitos que faltan."
     )))
