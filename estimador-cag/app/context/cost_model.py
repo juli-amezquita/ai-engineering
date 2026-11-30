@@ -21,7 +21,10 @@ from decimal import ROUND_HALF_UP, Decimal
 # ---- Política comercial
 TARGET_NET_MARGIN = 0.30
 MAX_BLENDED_RATE_USD = 150.0  # tope de la tarifa media del proyecto
-CONTINGENCY_RATE = 0.10  # imprevistos: un 10 % sobre las horas de cada profesional
+# Imprevistos: un 10 % sobre el costo del proyecto, el laboral y los costos generales. Se suma a las
+# horas de cada profesional, que también reparten los gastos fijos, y a la plataforma de contratistas.
+# El marketing es un % de los honorarios y los gastos reembolsables se facturan a coste: no llevan.
+CONTINGENCY_RATE = 0.10
 HOURS_PER_WEEK = 40  # jornada de un profesional, imprevistos incluidos
 PAYMENT_MILESTONES = 4  # honorarios en 4 hitos del 25 %
 PROPOSAL_VALIDITY_DAYS = 30

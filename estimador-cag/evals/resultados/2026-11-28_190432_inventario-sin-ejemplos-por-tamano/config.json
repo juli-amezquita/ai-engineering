@@ -1,0 +1,13 @@
+{
+  "label": "inventario-sin-ejemplos-por-tamano",
+  "kind": "inventario",
+  "transcription": "transcripciones/onboarding_seguridad_canteras.txt",
+  "transcription_fingerprint": "402c1ff99f4f",
+  "scope_changes_fingerprint": null,
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "system_prompt_fingerprint": "b92849651e4d",
+  "git_commit": "fe59a0d",
+  "runs": 10,
+  "started_at": "2026-11-28T19:04:32"
+}

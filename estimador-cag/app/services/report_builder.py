@@ -8,6 +8,14 @@
 Las cifras salen de app/services/pricing.py y los textos, del borrador del modelo.
 """
 
+from app.context.benchmarks import (
+    MIN_ANALYSIS_DESIGN_SHARE,
+    MIN_SCHEDULE_SHARE,
+    QSM_TYPICAL_FTE,
+    QSM_TYPICAL_MONTHS,
+    TYPICAL_GROWTH,
+)
+from app.context.catalog import PLATFORM_NAMES, SIZE_FACTORS
 from app.context.cost_model import (
     COLLECTION_DAYS,
     CONTINGENCY_RATE,
@@ -24,10 +32,16 @@ from app.context.cost_model import (
     PAYMENT_MILESTONES,
     PROPOSAL_VALIDITY_DAYS,
     ROLES,
+    SMALL_AGENCY_NET_MARGIN,
+    SMALL_FIRM_RATE_RANGE_USD,
+    SPECIALIZED_AGENCY_NET_MARGIN,
     TARGET_NET_MARGIN,
     UNITED_STATES,
 )
+from app.schemas.inventory import ScopeInventory
+from app.services.catalog_hours import REVIEW, InventoryHours
 from app.services.formatting import hours, number, pct, rate, usd
+from app.services.planning import ProjectPlan
 from app.services.pricing import INFO, OK, WARNING, ProjectPricing
 
 STATUS_ICON = {OK: "✅", WARNING: "⚠️", INFO: "ℹ️"}
@@ -68,7 +82,13 @@ def _statement_rows(pricing: ProjectPricing) -> list[str]:
         ("Gastos reembolsables, facturados a coste", s.expenses),
         ("**Precio total**", s.price),
         ("− Costo del equipo", -s.labor),
-        (f"− Plataforma de contratistas ({pricing.contractors} × {pricing.months} meses × {CONTRACTOR_PLATFORM_FEE_USD} USD)", -s.platform),
+        (
+            (
+                f"− Plataforma de contratistas ({pricing.contractors} × {pricing.months} meses × "
+                f"{CONTRACTOR_PLATFORM_FEE_USD} USD, más un {pct(CONTINGENCY_RATE, 0)} de imprevistos)"
+            ),
+            -s.platform,
+        ),
         ("− Gastos reembolsables", -s.expenses),
         ("**= Margen bruto**", s.gross_margin),
         (f"− Gastos generales fijos ({FIXED_OVERHEAD_PER_HOUR:.2f} USD por hora del proyecto)", -s.fixed_overhead),
@@ -86,7 +106,143 @@ def _statement_rows(pricing: ProjectPricing) -> list[str]:
     return out
 
 
-def build_internal_report(pricing: ProjectPricing, scope_changes: str | None = None) -> str:
+# La convención de tamaños, en pocas palabras, para quien lee el informe.
+SIZE_SUMMARY = {
+    "S": "primera versión, solo lo esencial",
+    "M": "con variantes, configuración o varios tipos de usuario",
+    "L": "producto completo, con casos límite y pulido",
+}
+SIZE_FACTOR_NAMES = {1.0: "Son las horas base", 2.0: "El doble de S", 3.0: "El triple de S"}
+
+
+def _size_reference() -> list[str]:
+    """Qué significan S, M y L, como convención informativa."""
+    lines = [
+        (
+            "**Convención de tamaños.** El modelo elige el tamaño de cada componente y Python calcula sus "
+            "horas, porque así la estimación varía mucho menos que cuando el modelo ponía las horas."
+        ),
+        "",
+    ]
+    for size, summary in SIZE_SUMMARY.items():
+        factor = SIZE_FACTOR_NAMES.get(SIZE_FACTORS[size], f"×{SIZE_FACTORS[size]:g}")
+        lines.append(f"- **{size}:** {summary}. {factor}.")
+    return [*lines, ""]
+
+
+def _hours_origin(inventory: ScopeInventory, breakdown: InventoryHours) -> list[str]:
+    """De dónde sale cada hora: el catálogo o, si no tiene referencia, el modelo."""
+    w = [
+        "**De dónde salen las horas.** Python las calcula con el catálogo de componentes a partir "
+        "del inventario de alcance. El modelo solo pone las de los requisitos que el catálogo no "
+        f"cubre, marcadas «{REVIEW}». Plataforma: {PLATFORM_NAMES[inventory.platform]}.",
+        "",
+        "| Partida | Origen | Horas base | Referencia |",
+        "|---|---|---:|---|",
+    ]
+    w += [f"| {line.name} | {line.kind} | {number(line.total)} | {line.basis} |" for line in breakdown.lines]
+    w += [f"| **Total, sin imprevistos** | | **{number(breakdown.base_hours)}** | |", ""]
+    w += _size_reference()
+    review = [line for line in breakdown.lines if line.kind == REVIEW]
+    if review:
+        w += ["**Horas que puso el modelo.** Revísalas antes de enviar la propuesta:", ""]
+        w += [
+            f"- ⚠️ {line.name}: " + (f"{number(line.total)} h." if line.total else "sin horas; no está en la estimación.")
+            for line in review
+        ]
+        w.append("")
+    if inventory.open_decisions:
+        w += ["**Decisiones abiertas, estimadas con un supuesto:**", ""]
+        w += [
+            f"- {decision.question} Se asume: {decision.assumed}. Opciones: {'; '.join(decision.options)}."
+            for decision in inventory.open_decisions
+        ]
+        w.append("")
+    excluded = [requirement for requirement in inventory.requirements if requirement.status == "excluido"]
+    if excluded:
+        w += ["**Excluido en la reunión:**", ""]
+        w += [f"- {requirement.description}" for requirement in excluded]
+        w.append("")
+    return w
+
+
+def _deadline_lines(plan: ProjectPlan, inventory: ScopeInventory | None) -> list[str]:
+    """El plazo que pidió el cliente, si ajustó las etapas del modelo y si el cronograma lo cumple."""
+    if plan.deadline_weeks is None:
+        return []
+    evidence = inventory.deadline.evidence.strip(" .«»\"") if inventory is not None and inventory.deadline else ""
+    lines = [f"Plazo que pidió el cliente: {plan.deadline_weeks} semanas" + (f" («{evidence}»)." if evidence else ".")]
+    if plan.fitted_to_deadline:
+        lines.append(
+            f"Las etapas del modelo sumaban {plan.proposed_weeks} semanas: Python las ajustó al plazo en la "
+            "misma proporción."
+        )
+    elif plan.proposed_weeks != plan.deadline_weeks:
+        lines.append(
+            f"Las etapas del modelo sumaban {plan.proposed_weeks} semanas. Ajustarlas al plazo daba un "
+            "cronograma más largo, así que Python parte de las semanas del modelo."
+        )
+    if plan.moved_weeks:
+        lines.append(plan.moved_weeks)
+    if plan.meets_deadline:
+        lines.append("El cronograma cumple el plazo.")
+    else:
+        lines.append(f"El cronograma no cabe en el plazo: dura {plan.duration_weeks} semanas.")
+    return lines
+
+
+def _industry_lines(pricing: ProjectPricing) -> list[str]:
+    """El cronograma, el análisis y diseño y el equipo frente a los datos de QSM."""
+    industry = pricing.industry
+    rows = [
+        (
+            "Duración",
+            f"{industry.weeks} semanas",
+            (
+                f"unas {industry.reference_weeks:.0f} semanas para este esfuerzo; por debajo de "
+                f"{industry.minimum_weeks:.0f} ({pct(MIN_SCHEDULE_SHARE, 0)}), comprimido"
+            ),
+        ),
+    ]
+    if industry.analysis_design_share is not None:
+        rows.append((
+            "Análisis y diseño",
+            f"{pct(industry.analysis_design_share)} del esfuerzo",
+            f"al menos un {pct(MIN_ANALYSIS_DESIGN_SHARE, 0)}",
+        ))
+    rows.append((
+        "Equipo a tiempo completo",
+        f"{industry.average_fte:.1f} de media; {industry.peak_fte:.1f} en la semana de más carga",
+        f"unas {industry.reference_fte:.1f} personas para este esfuerzo",
+    ))
+    if industry.discovery_hours:
+        compared = f"sin las {hours(industry.discovery_hours)} del descubrimiento, que QSM no cuenta"
+    else:
+        compared = "con todas sus horas, porque sin inventario de alcance no se puede separar el descubrimiento"
+    lines = [
+        "### Frente a proyectos terminados (QSM)",
+        "",
+        "| Indicador | Esta estimación | Referencia |",
+        "|---|---|---|",
+        *(f"| {label} | {value} | {reference} |" for label, value, reference in rows),
+        "",
+        (
+            f"La referencia es la mediana de QSM (proyectos terminados desde 2010, sobre todo de sistemas de "
+            f"negocio: {QSM_TYPICAL_MONTHS} meses con {QSM_TYPICAL_FTE} personas), ajustada a las "
+            f"{hours(industry.hours)} horas de esta estimación, {compared}. Los avisos están en los controles de "
+            "coherencia (sección 17)."
+        ),
+        "",
+    ]
+    return lines
+
+
+def build_internal_report(
+    pricing: ProjectPricing,
+    scope_changes: str | None = None,
+    inventory: ScopeInventory | None = None,
+    breakdown: InventoryHours | None = None,
+) -> str:
     plan, s = pricing.plan, pricing.statement
     draft = plan.draft
     duration = plan.duration_weeks
@@ -148,6 +304,8 @@ def build_internal_report(pricing: ProjectPricing, scope_changes: str | None = N
     else:
         add("La reunión no dejó puntos de alcance sin decidir.")
     add("")
+    if inventory is not None and breakdown is not None:
+        w.extend(_hours_origin(inventory, breakdown))
 
     # 3. Cronograma
     add("## 3. Cronograma por etapa")
@@ -156,10 +314,12 @@ def build_internal_report(pricing: ProjectPricing, scope_changes: str | None = N
     add("|---|---|---|---|---|")
     w.extend(_phase_rows(pricing, with_proposed=True))
     add("")
-    for adjustment in plan.adjustments:
-        add(f"- {adjustment}")
-    if plan.adjustments:
+    deadline = _deadline_lines(plan, inventory)
+    for line in [*deadline, *plan.adjustments]:
+        add(f"- {line}")
+    if deadline or plan.adjustments:
         add("")
+    w.extend(_industry_lines(pricing))
 
     # 4. Tareas
     add("## 4. Desglose de tareas")
@@ -193,7 +353,7 @@ def build_internal_report(pricing: ProjectPricing, scope_changes: str | None = N
     # 6. Costos laborales
     add("## 6. Costos laborales y facturación por profesional")
     add("")
-    add(f"Imprevistos del {pct(CONTINGENCY_RATE, 0)} sobre las horas de cada profesional. La dedicación máxima es la de la semana más cargada, con un tope de {HOURS_PER_WEEK} horas.")
+    add(f"Imprevistos del {pct(CONTINGENCY_RATE, 0)} sobre las horas de cada profesional, como parte del {pct(CONTINGENCY_RATE, 0)} sobre el costo del proyecto. La dedicación máxima es la de la semana más cargada, con un tope de {HOURS_PER_WEEK} horas.")
     add("")
     add("| Perfil | Ubicación | Horas base | Imprevistos | Horas totales | Dedicación media | Dedicación máxima | Costo/h | Costo | Tarifa al cliente | Facturado |")
     add("|---|---|---|---|---|---|---|---|---|---|---|")
@@ -211,11 +371,29 @@ def build_internal_report(pricing: ProjectPricing, scope_changes: str | None = N
     add("")
     add(f"El resto de los honorarios, {usd(pricing.overhead_client_amount)}, es la línea de gastos generales de la propuesta (sección 9).")
     add("")
+    low, high = SMALL_FIRM_RATE_RANGE_USD
+    outside = [line for line in pricing.lines if not low <= line.client_rate <= high]
+    if outside:
+        detail = ", ".join(f"{line.role.name} ({rate(line.client_rate)})" for line in outside)
+        add(
+            f"Quedan fuera del rango de {low} a {high} USD/h de las consultoras pequeñas (Cleveroad): {detail}. "
+            "Es así por el modelo de costos de la empresa, no por este proyecto. En la propuesta, las tarifas más "
+            "bajas pueden dejar ver que ese perfil trabaja desde un país de menor costo, y las más altas invitan a negociar."
+        )
+        add("")
 
     # 7. Estado de resultados
     add("## 7. Estado de resultados del proyecto")
     add("")
     w.extend(_statement_rows(pricing))
+    add("")
+    low_margin, high_margin = SPECIALIZED_AGENCY_NET_MARGIN
+    add(
+        f"El margen neto del {pct(TARGET_NET_MARGIN, 0)} es la política de la empresa para todas las estimaciones. Es más del "
+        f"doble de la media de las agencias pequeñas ({pct(SMALL_AGENCY_NET_MARGIN, 0)}) y queda dentro del "
+        f"{low_margin * 100:.0f}-{high_margin * 100:.0f} % de las consultoras especializadas (Promethean, vía Haus Advisors). "
+        "Es alcanzable sobre todo porque los contratistas solo cobran las horas trabajadas."
+    )
     add("")
     add("**Gastos reembolsables, a coste:**")
     add("")
@@ -230,23 +408,28 @@ def build_internal_report(pricing: ProjectPricing, scope_changes: str | None = N
     add("## 8. Precio frente al mercado")
     add("")
     gap = 1 - pricing.rate / MAX_BLENDED_RATE_USD
+    add(
+        f"El precio sale del margen del {pct(TARGET_NET_MARGIN, 0)}, con un tope de {MAX_BLENDED_RATE_USD:.0f} USD/h de tarifa "
+        "media: lo que cobra una consultora pequeña, que la empresa no supera."
+    )
+    add("")
     if gap > 0.0005:
         add(
-            f"La tarifa media del proyecto es de {rate(pricing.rate)} USD por hora con imprevistos, un {pct(gap)} por debajo de "
-            f"los {MAX_BLENDED_RATE_USD:.0f} USD/h que cobra una consultora pequeña."
+            f"La tarifa media del proyecto es de {rate(pricing.rate)} USD por hora con imprevistos, un {pct(gap)} por debajo del tope. "
+            "Ese es el espacio que hay para subir el precio en una negociación sin pasar del tope:"
         )
     else:
-        add(f"La tarifa media del proyecto es de {rate(pricing.rate)} USD por hora con imprevistos, el tope de mercado de una consultora pequeña.")
+        add(f"La tarifa media del proyecto es de {rate(pricing.rate)} USD por hora con imprevistos, justo en el tope.")
     add("")
     if pricing.capped:
         add(
             f"Para dejar el {pct(TARGET_NET_MARGIN, 0)} haría falta una tarifa media de {rate(pricing.rate_for_target)} USD/h. "
-            f"Se aplica el tope de mercado y el margen neto queda en un {pct(s.net_margin)}."
+            f"Se aplica el tope y el margen neto queda en un {pct(s.net_margin)}."
         )
         add("")
     elif pricing.market_alternative is not None:
         alternative = pricing.market_alternative
-        add(f"| Concepto | Precio con margen del {pct(TARGET_NET_MARGIN, 0)} | Precio de mercado ({MAX_BLENDED_RATE_USD:.0f} USD/h) |")
+        add(f"| Concepto | Precio con margen del {pct(TARGET_NET_MARGIN, 0)} | Precio al tope ({MAX_BLENDED_RATE_USD:.0f} USD/h) |")
         add("|---|---|---|")
         add(f"| Precio total | {number(s.price)} | {number(alternative.price)} |")
         add(f"| Utilidad neta | {number(s.net_profit)} | {number(alternative.net_profit)} |")
@@ -315,6 +498,13 @@ def build_internal_report(pricing: ProjectPricing, scope_changes: str | None = N
     add(
         f"Si las horas superan el presupuesto en más de un {pct(pricing.overrun_to_margin_20)}, el margen baja del 20 %; con un "
         f"{pct(pricing.overrun_to_break_even)} más, la utilidad llega a cero."
+    )
+    add("")
+    add(
+        f"El crecimiento típico es el que mide QSM en proyectos terminados: de media, el alcance crece un "
+        f"{pct(TYPICAL_GROWTH['alcance'], 0)}, el esfuerzo un {pct(TYPICAL_GROWTH['esfuerzo'], 0)} y el plazo un "
+        f"{pct(TYPICAL_GROWTH['plazo'], 0)}. Los imprevistos cubren un {pct(CONTINGENCY_RATE, 0)} de las horas; con ese "
+        f"crecimiento, el cronograma pasaría de {duration} a unas {pricing.industry.growth_weeks:.0f} semanas."
     )
     add("")
 
@@ -412,8 +602,12 @@ def build_internal_report(pricing: ProjectPricing, scope_changes: str | None = N
     # 17. Controles
     add("## 17. Controles de coherencia")
     add("")
+    if warnings:
+        add("Las alertas están en el resumen (sección 1). Estos son los controles que pasaron y los datos informativos:")
+        add("")
     for check in pricing.checks:
-        add(f"- {STATUS_ICON[check.status]} {check.text}")
+        if check.status != WARNING:
+            add(f"- {STATUS_ICON[check.status]} {check.text}")
     add("")
 
     # 18. Riesgos
@@ -471,7 +665,7 @@ def build_client_proposal(pricing: ProjectPricing) -> str:
     add("")
     add("### Honorarios profesionales")
     add("")
-    add("| Consultor | Horas | Tarifa (USD/h) | Importe (USD) |")
+    add("| Actividad | Horas | Tarifa (USD/h) | Importe (USD) |")
     add("|---|---|---|---|")
     for line in pricing.lines:
         add(f"| {line.role.name} | {number(line.base_hours)} | {rate(line.client_rate)} | {number(line.client_amount)} |")
