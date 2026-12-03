@@ -61,6 +61,7 @@ from app.services.llm_service import DraftResult, generate_draft, get_system_pro
 from app.services.plan_service import generate_draft_from_inventory, get_plan_prompt
 from app.services.planning import build_plan
 from app.services.pricing import WARNING, price_project
+from app.services.scope_rules import scope_warnings
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = Path(__file__).resolve().parent / "resultados"
@@ -243,7 +244,10 @@ def measure(
     """Con el inventario, el precio se calcula como en el servicio: con el desglose de horas, que
     deja fuera el descubrimiento al comparar con QSM y permite medir el análisis y diseño."""
     breakdown = inventory_hours(inventory) if inventory is not None else None
-    pricing = price_project(build_plan(draft, deadline_weeks=deadline_weeks), breakdown=breakdown)
+    warnings = scope_warnings(inventory, draft.phases) if inventory is not None else ()
+    pricing = price_project(
+        build_plan(draft, deadline_weeks=deadline_weeks), breakdown=breakdown, scope_warnings=warnings
+    )
     plan, industry = pricing.plan, pricing.industry
     return RunMetrics(
         run=run,
@@ -406,12 +410,36 @@ def _low_analysis_design(metrics: RunMetrics) -> bool:
     return share is not None and share < MIN_ANALYSIS_DESIGN_SHARE
 
 
+def upgrade_inventory(saved: dict) -> dict:
+    """Un inventario guardado, en el esquema actual.
+
+    Hasta el 2 de diciembre, las decisiones abiertas traían una opción supuesta y los requisitos no
+    decían de qué pregunta dependían. Se leen como preguntas sin dependencias: así se estimaban, y
+    la suposición se descarta.
+    """
+    upgraded = dict(saved)
+    if "open_decisions" in upgraded and "open_questions" not in upgraded:
+        upgraded["open_questions"] = [
+            {key: value for key, value in decision.items() if key != "assumed"}
+            for decision in upgraded.pop("open_decisions") or []
+        ]
+    upgraded["requirements"] = [
+        {"depends_on": [], **requirement} for requirement in upgraded.get("requirements") or []
+    ]
+    return upgraded
+
+
+def assumed_options(saved: dict) -> list[str]:
+    """Las opciones que suponía cada decisión abierta, en los inventarios de antes del 2 de diciembre."""
+    return [decision.get("assumed", "") for decision in saved.get("open_decisions") or [] if "assumed" in decision]
+
+
 def _saved_inventory(record: dict) -> tuple[ScopeInventory | None, int | None]:
     """El inventario guardado y el plazo que trae. Los inventarios de antes del 25 de noviembre no
     encajan con el esquema actual: se mide sin desglose y con el plazo, si lo traen."""
     saved = record.get("inventory") or {}
     try:
-        inventory = ScopeInventory.model_validate(saved) if saved else None
+        inventory = ScopeInventory.model_validate(upgrade_inventory(saved)) if saved else None
     except ValidationError:
         inventory = None
     if inventory is not None:

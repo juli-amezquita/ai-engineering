@@ -3,6 +3,7 @@
 En la primera llamada el modelo hizo el inventario de alcance y Python calculó las horas de cada
 partida de trabajo con el catálogo. En esta, el modelo organiza esas partidas en etapas y redacta
 la propuesta. No toca el alcance ni las horas: solo dice en qué etapas se trabaja cada partida.
+Tampoco supone lo que falta: si le falta un dato del cliente, lo escribe como pregunta.
 Python une las dos cosas en un `EstimationDraft` (app/services/plan_service.py), y desde ahí la
 planificación, el precio y los informes son los mismos de siempre.
 """
@@ -29,3 +30,10 @@ class PlanDraft(BaseModel):
     )
     expenses: list[Expense] = Field(description="Gastos reembolsables; lista vacía si no hay")
     internal_risks: list[str] = Field(description="Riesgos para la consultora, solo para el informe interno")
+    client_questions: list[str] = Field(
+        description=(
+            "Datos del cliente que faltan para organizar el proyecto, escritos como pregunta. No los "
+            "supongas: el sistema los presenta como puntos por confirmar. No repitas las preguntas por "
+            "confirmar del inventario. Lista vacía si no falta ninguno"
+        )
+    )

@@ -24,6 +24,7 @@ from app.services.planning import build_plan
 from app.services.pricing import ProjectPricing, price_project
 from app.services.progress import EventCallback, StepDone, StepStarted, plural
 from app.services.report_builder import build_client_proposal, build_internal_report
+from app.services.scope_rules import scope_warnings
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,8 @@ def estimate_from_draft(llm: DraftResult) -> EstimationResult:
     """La parte determinista: se puede probar sin llamar al modelo."""
     deadline = llm.inventory.deadline_weeks if llm.inventory is not None else None
     hours = inventory_hours(llm.inventory) if llm.inventory is not None else None
-    pricing = price_project(build_plan(llm.draft, deadline_weeks=deadline), breakdown=hours)
+    warnings = scope_warnings(llm.inventory, llm.draft.phases) if llm.inventory is not None else ()
+    pricing = price_project(build_plan(llm.draft, deadline_weeks=deadline), breakdown=hours, scope_warnings=warnings)
     return EstimationResult(
         internal_report=build_internal_report(
             pricing, scope_changes=llm.scope_changes, inventory=llm.inventory, breakdown=hours

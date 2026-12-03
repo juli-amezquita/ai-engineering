@@ -28,6 +28,7 @@ contexto en su sección del informe interno (app/services/report_builder.py), no
 """
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -344,7 +345,7 @@ def _industry_checks(industry: IndustryComparison) -> list[Check]:
     return checks
 
 
-def _checks(pricing: "ProjectPricing") -> tuple[Check, ...]:
+def _checks(pricing: "ProjectPricing", scope_warnings: Sequence[str] = ()) -> tuple[Check, ...]:
     plan, statement = pricing.plan, pricing.statement
     checks: list[Check] = []
     if pricing.capped:
@@ -379,14 +380,12 @@ def _checks(pricing: "ProjectPricing") -> tuple[Check, ...]:
     checks.extend(_industry_checks(pricing.industry))
     open_questions = len(plan.draft.open_scope_questions)
     if open_questions:
-        if open_questions == 1:
-            what = "un punto de alcance sin decidir, que no está estimado"
-        else:
-            what = f"{open_questions} puntos de alcance sin decidir, que no están estimados"
+        what = "un punto por confirmar" if open_questions == 1 else f"{open_questions} puntos por confirmar"
         checks.append(Check(WARNING, (
-            f"La reunión dejó {what} (sección 2). Decide qué entra y vuelve a estimar indicando "
-            "los cambios de alcance."
+            f"Quedan {what} (sección 2). Lo que depende de ellos no está estimado: confírmalos con "
+            "el cliente y vuelve a estimar indicando los cambios de alcance."
         )))
+    checks.extend(Check(WARNING, text) for text in scope_warnings)
     proposal_total = sum(line.client_amount for line in pricing.lines) + pricing.overhead_client_amount + statement.expenses
     assert proposal_total == statement.price, "la propuesta tiene que sumar el precio total"
     checks.append(Check(OK, f"La propuesta al cliente suma exactamente el precio total: {statement.price:,} USD."))
@@ -403,11 +402,14 @@ def _checks(pricing: "ProjectPricing") -> tuple[Check, ...]:
     return tuple(checks)
 
 
-def price_project(plan: ProjectPlan, breakdown: InventoryHours | None = None) -> ProjectPricing:
+def price_project(
+    plan: ProjectPlan, breakdown: InventoryHours | None = None, scope_warnings: Sequence[str] = ()
+) -> ProjectPricing:
     """Valora el proyecto planificado: costos, precio, propuesta, caja, sensibilidad y controles.
 
     Con `breakdown` (las horas del inventario de alcance), la comparación con QSM deja fuera el
-    descubrimiento y mide el esfuerzo en análisis y diseño.
+    descubrimiento y mide el esfuerzo en análisis y diseño. `scope_warnings` son las alertas de las
+    reglas de alcance (app/services/scope_rules.py), que necesitan el inventario.
     """
     roles = [ROLES[name] for name in plan.base_hours_by_role]
     total_hours = {role.name: _total_hours(plan.base_hours_by_role[role.name]) for role in roles}
@@ -485,7 +487,7 @@ def price_project(plan: ProjectPlan, breakdown: InventoryHours | None = None) ->
         industry=compare_with_industry(plan, breakdown),
         checks=(),
     )
-    return replace(pricing, checks=_checks(pricing))
+    return replace(pricing, checks=_checks(pricing, scope_warnings))
 
 
 def fixed_overhead_share(pricing: ProjectPricing) -> float:

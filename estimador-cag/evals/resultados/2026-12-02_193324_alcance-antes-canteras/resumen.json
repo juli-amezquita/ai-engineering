@@ -1,0 +1,195 @@
+{
+  "etiqueta": "alcance-antes-canteras",
+  "config": {
+    "label": "alcance-antes-canteras",
+    "kind": "inventario",
+    "transcription": "transcripciones/onboarding_seguridad_canteras.txt",
+    "transcription_fingerprint": "402c1ff99f4f",
+    "scope_changes_fingerprint": null,
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "system_prompt_fingerprint": "b92849651e4d",
+    "git_commit": "6b97d10",
+    "runs": 10,
+    "started_at": "2026-12-02T19:33:24"
+  },
+  "llamadas": 10,
+  "validas": 10,
+  "fallidas": [],
+  "cifras": {
+    "Horas base": {
+      "media": 1865.0,
+      "mediana": 1861.5,
+      "minimo": 1644,
+      "maximo": 2052,
+      "desviacion_estandar": 129.5333504889335,
+      "amplitud": 0.24817518248175174,
+      "cv": 0.0694548796187311
+    },
+    "Horas del catálogo": {
+      "media": 920.8,
+      "mediana": 922.0,
+      "minimo": 808,
+      "maximo": 1052,
+      "desviacion_estandar": 69.99174554506013,
+      "amplitud": 0.301980198019802,
+      "cv": 0.07601188699506965
+    },
+    "Horas a revisar (del modelo)": {
+      "media": 141.9,
+      "mediana": 136.5,
+      "minimo": 87,
+      "maximo": 240,
+      "desviacion_estandar": 45.93582479938724,
+      "amplitud": 1.7586206896551726,
+      "cv": 0.32371969555593544
+    },
+    "Requisitos estimados": {
+      "media": 10.8,
+      "mediana": 11.0,
+      "minimo": 9,
+      "maximo": 12,
+      "desviacion_estandar": 0.9189365834726815,
+      "amplitud": 0.33333333333333326,
+      "cv": 0.08508672069191495
+    },
+    "Requisitos por confirmar": {
+      "media": 2.0,
+      "mediana": 2.0,
+      "minimo": 1,
+      "maximo": 3,
+      "desviacion_estandar": 0.6666666666666666,
+      "amplitud": 2.0,
+      "cv": 0.3333333333333333
+    },
+    "Preguntas por confirmar": {
+      "media": 1.9,
+      "mediana": 2.0,
+      "minimo": 1,
+      "maximo": 4,
+      "desviacion_estandar": 0.9944289260117531,
+      "amplitud": 3.0,
+      "cv": 0.5233836452693438
+    },
+    "Preguntas con una opción supuesta": {
+      "media": 1.9,
+      "mediana": 2.0,
+      "minimo": 1,
+      "maximo": 4,
+      "desviacion_estandar": 0.9944289260117531,
+      "amplitud": 3.0,
+      "cv": 0.5233836452693438
+    },
+    "Acordados que dependen de una pregunta": {
+      "media": 0.0,
+      "mediana": 0.0,
+      "minimo": 0,
+      "maximo": 0,
+      "desviacion_estandar": 0.0,
+      "amplitud": null,
+      "cv": null
+    },
+    "Estimados con una frase dudosa": {
+      "media": 0.0,
+      "mediana": 0.0,
+      "minimo": 0,
+      "maximo": 0,
+      "desviacion_estandar": 0.0,
+      "amplitud": null,
+      "cv": null
+    }
+  },
+  "plataformas": {
+    "web": 10
+  },
+  "componentes": {
+    "cuentas_y_roles": {
+      "llamadas": 8,
+      "tamanos": {
+        "M": 4,
+        "S": 4
+      }
+    },
+    "archivos": {
+      "llamadas": 3,
+      "tamanos": {
+        "S": 3
+      }
+    },
+    "notificaciones": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "panel_administracion": {
+      "llamadas": 1,
+      "tamanos": {
+        "M": 1
+      }
+    },
+    "varios_idiomas": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "modo_sin_conexion": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 9,
+        "S": 1
+      }
+    },
+    "lecciones_y_cuestionarios": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 10
+      }
+    },
+    "integracion_hris": {
+      "llamadas": 6,
+      "tamanos": {
+        "S": 6
+      }
+    },
+    "paneles_y_reportes": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 10
+      }
+    },
+    "analitica_de_personas": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 10
+      }
+    },
+    "encuestas": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "asistente_sobre_documentos": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 10
+      }
+    },
+    "documentos_y_firmas": {
+      "llamadas": 9,
+      "tamanos": {
+        "M": 6,
+        "S": 3
+      }
+    },
+    "a_medida": {
+      "llamadas": 1,
+      "tamanos": {
+        "M": 1
+      }
+    }
+  },
+  "costo_total_usd": 0.0441
+}

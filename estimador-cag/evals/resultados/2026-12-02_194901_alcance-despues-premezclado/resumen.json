@@ -1,0 +1,178 @@
+{
+  "etiqueta": "alcance-despues-premezclado",
+  "config": {
+    "label": "alcance-despues-premezclado",
+    "kind": "inventario",
+    "transcription": "transcripciones/rotacion_conductores_premezclado.txt",
+    "transcription_fingerprint": "95808e08f7d0",
+    "scope_changes_fingerprint": null,
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "system_prompt_fingerprint": "440c94a33285",
+    "git_commit": "6b97d10 con cambios sin commit en app/",
+    "runs": 10,
+    "started_at": "2026-12-02T19:49:01"
+  },
+  "llamadas": 10,
+  "validas": 10,
+  "fallidas": [],
+  "cifras": {
+    "Horas base": {
+      "media": 1632.6,
+      "mediana": 1656.5,
+      "minimo": 1343,
+      "maximo": 1878,
+      "desviacion_estandar": 189.39212702163144,
+      "amplitud": 0.3983618763961281,
+      "cv": 0.1160064480103096
+    },
+    "Horas del catálogo": {
+      "media": 798.8,
+      "mediana": 820.0,
+      "minimo": 654,
+      "maximo": 916,
+      "desviacion_estandar": 102.72379363018958,
+      "amplitud": 0.4006116207951069,
+      "cv": 0.1285976384954802
+    },
+    "Horas a revisar (del modelo)": {
+      "media": 91.6,
+      "mediana": 75.0,
+      "minimo": 22,
+      "maximo": 192,
+      "desviacion_estandar": 56.33076917241194,
+      "amplitud": 7.727272727272727,
+      "cv": 0.6149647289564623
+    },
+    "Requisitos estimados": {
+      "media": 9.8,
+      "mediana": 9.5,
+      "minimo": 9,
+      "maximo": 11,
+      "desviacion_estandar": 0.9189365834726815,
+      "amplitud": 0.22222222222222232,
+      "cv": 0.09376903912986545
+    },
+    "Requisitos por confirmar": {
+      "media": 4.5,
+      "mediana": 4.5,
+      "minimo": 3,
+      "maximo": 6,
+      "desviacion_estandar": 1.2692955176439846,
+      "amplitud": 1.0,
+      "cv": 0.28206567058755216
+    },
+    "Preguntas por confirmar": {
+      "media": 2.6,
+      "mediana": 3.0,
+      "minimo": 2,
+      "maximo": 3,
+      "desviacion_estandar": 0.5163977794943223,
+      "amplitud": 0.5,
+      "cv": 0.19861453057473935
+    },
+    "Preguntas con una opción supuesta": {
+      "media": 0.0,
+      "mediana": 0.0,
+      "minimo": 0,
+      "maximo": 0,
+      "desviacion_estandar": 0.0,
+      "amplitud": null,
+      "cv": null
+    },
+    "Acordados que dependen de una pregunta": {
+      "media": 1.2,
+      "mediana": 1.5,
+      "minimo": 0,
+      "maximo": 3,
+      "desviacion_estandar": 1.1352924243950935,
+      "amplitud": null,
+      "cv": 0.9460770203292446
+    },
+    "Estimados con una frase dudosa": {
+      "media": 0.1,
+      "mediana": 0.0,
+      "minimo": 0,
+      "maximo": 1,
+      "desviacion_estandar": 0.31622776601683794,
+      "amplitud": null,
+      "cv": 3.162277660168379
+    }
+  },
+  "plataformas": {
+    "web": 10
+  },
+  "componentes": {
+    "cuentas_y_roles": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 10
+      }
+    },
+    "inicio_sesion_unico": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "archivos": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "notificaciones": {
+      "llamadas": 9,
+      "tamanos": {
+        "S": 9
+      }
+    },
+    "panel_administracion": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 8,
+        "S": 2
+      }
+    },
+    "varios_idiomas": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "lecciones_y_cuestionarios": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 6,
+        "S": 4
+      }
+    },
+    "integracion_hris": {
+      "llamadas": 10,
+      "tamanos": {
+        "L": 10
+      }
+    },
+    "paneles_y_reportes": {
+      "llamadas": 4,
+      "tamanos": {
+        "M": 3,
+        "S": 1
+      }
+    },
+    "analitica_de_personas": {
+      "llamadas": 5,
+      "tamanos": {
+        "M": 5
+      }
+    },
+    "encuestas": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 6,
+        "S": 4
+      }
+    }
+  },
+  "costo_total_usd": 0.0567
+}

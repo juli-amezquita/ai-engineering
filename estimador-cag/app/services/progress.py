@@ -19,7 +19,8 @@ from typing import Literal
 from pydantic_core import from_json
 
 Step = Literal["inventario", "horas_faltantes", "horas", "plan", "precio"]
-STATUSES = ("acordado", "opcional", "condicionado", "excluido")
+# Los estados del inventario y "depende": acordado, pero depende de una pregunta por confirmar.
+STATUSES = ("acordado", "opcional", "condicionado", "excluido", "depende")
 
 
 @dataclass(frozen=True)
@@ -71,12 +72,15 @@ def _text(value: object) -> str:
 
 
 def requirements_so_far(data: dict) -> RequirementsSoFar:
-    """Los requisitos del inventario que el modelo lleva escritos."""
+    """Los requisitos del inventario que el modelo lleva escritos. Lo acordado que depende de una
+    pregunta se muestra aparte, porque no se estima."""
     lines = []
     for item in data.get("requirements") or []:
         description = _text(item.get("description")) if isinstance(item, dict) else ""
         if description:
             status = item.get("status")
+            if status == "acordado" and item.get("depends_on"):
+                status = "depende"
             lines.append(Requirement(description, status if status in STATUSES else None))
     return RequirementsSoFar(tuple(lines))
 

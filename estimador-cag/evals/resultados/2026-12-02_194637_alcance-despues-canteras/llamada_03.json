@@ -1,0 +1,275 @@
+{
+  "run": 3,
+  "ok": true,
+  "model": "claude-haiku-5-5",
+  "input_tokens": 1656,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 8421,
+  "output_tokens": 10449,
+  "latency_ms": 45560,
+  "estimated_cost_usd": 0.005474,
+  "calls": [
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 1656,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 8421,
+      "output_tokens": 10449,
+      "latency_ms": 45560,
+      "retries": 0,
+      "label": "Inventario",
+      "estimated_cost_usd": 0.005474
+    }
+  ],
+  "completed": [],
+  "inventory": {
+    "is_software_project": true,
+    "not_software_reason": "",
+    "product_types": [
+      "incorporacion",
+      "formacion",
+      "seguridad_salud",
+      "asistente_rrhh",
+      "encuestas",
+      "analitica_personas"
+    ],
+    "platform": "web",
+    "platform_reason": "La reunión pide 'una app de incorporación para tablet' pero no exige hardware del dispositivo; por convención, la web instalable funciona en tablets y sin conexión. Evidencia: 'Una app de incorporación para tablet'.",
+    "open_questions": [
+      {
+        "question": "¿Cómo será el despliegue: piloto en dos canteras y luego el resto, o todas las canteras desde el inicio?",
+        "options": [
+          "Piloto en dos canteras y luego el resto",
+          "Todas las canteras desde el inicio"
+        ],
+        "evidence": "Podríamos empezar con un piloto en dos canteras."
+      },
+      {
+        "question": "¿En qué formato e idioma están los unos 40 manuales y procedimientos de seguridad?",
+        "options": [
+          "PDF con texto seleccionable en español",
+          "PDF con texto seleccionable en inglés",
+          "Mezcla de formatos o idiomas, incluidos documentos escaneados"
+        ],
+        "evidence": "Son unos 40 documentos."
+      },
+      {
+        "question": "¿La firma en pantalla del supervisor en tablet es válida para el formulario MSHA 5000-23, o hace falta firma manuscrita?",
+        "options": [
+          "Válida la firma electrónica en pantalla",
+          "Hace falta firma manuscrita; la app solo genera el documento"
+        ],
+        "evidence": "Los supervisores firman a mano el certificado de formación, el formulario 5000-23"
+      }
+    ],
+    "requirements": [
+      {
+        "description": "Módulos de la Parte 46 de MSHA (24 horas, 8 antes de empezar, formación por tarea y reciclaje anual de 8 horas) con videos cortos y cuestionarios, y en los que el supervisor marca en la tablet la formación de cada tarea, con seguimiento del avance por persona",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "La persona nueva hace los módulos de la Parte 46 en inglés o en español, con videos cortos y cuestionarios, y el supervisor marca en la tablet la formación de cada tarea",
+        "component": "lecciones_y_cuestionarios",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Flujo principal con variantes: formación inicial, formación por tarea y reciclaje anual, con cuestionarios y seguimiento por persona (criterio M).",
+        "custom_hours": []
+      },
+      {
+        "description": "Interfaz de la aplicación en inglés y español",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "La persona nueva hace los módulos de la Parte 46 en inglés o en español",
+        "component": "varios_idiomas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Dos idiomas en la interfaz, sin casos límite adicionales.",
+        "custom_hours": []
+      },
+      {
+        "description": "Roles para la persona nueva, el supervisor, el gerente de EHS y RR. HH., con permisos distintos por cantera",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "El supervisor marca en la tablet la formación de cada tarea y firma ahí mismo",
+        "component": "cuentas_y_roles",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Más de un tipo de usuario con permisos distintos (criterio M).",
+        "custom_hours": []
+      },
+      {
+        "description": "Uso sin conexión en las casetas de las canteras, con sincronización de formación y firmas al recuperar cobertura",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "lo que hagamos tiene que funcionar sin conexión",
+        "component": "modo_sin_conexion",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Flujo principal con variantes: formación, firmas y registros offline con sincronización posterior (criterio M).",
+        "custom_hours": []
+      },
+      {
+        "description": "Certificado MSHA 5000-23 generado automáticamente, guardado, y firmado por el supervisor en pantalla",
+        "status": "acordado",
+        "depends_on": [
+          3
+        ],
+        "evidence": "El certificado 5000-23 se genera solo y queda guardado",
+        "component": "documentos_y_firmas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Generación de un formulario PDF y firma en pantalla con variantes por tarea y por cantera (criterio M).",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 16
+          },
+          {
+            "role": "Frontend",
+            "hours": 12
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 6
+          },
+          {
+            "role": "QA",
+            "hours": 6
+          }
+        ]
+      },
+      {
+        "description": "Panel por cantera para el gerente de EHS: quién está al día, quién tiene formación pendiente y qué vence este mes",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Un panel para mí, por cantera: quién está al día, quién tiene formación pendiente y qué vence este mes",
+        "component": "paneles_y_reportes",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Indicadores con filtro por cantera y varios estados de formación (criterio M).",
+        "custom_hours": []
+      },
+      {
+        "description": "Avisos antes de que venza el reciclaje anual de cada persona",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Que avise antes de que venza el reciclaje anual de cada persona",
+        "component": "notificaciones",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Recordatorio programado con un solo tipo de vencimiento (criterio S).",
+        "custom_hours": []
+      },
+      {
+        "description": "Asistente en la tablet que responde a partir de los manuales y procedimientos de seguridad, citando el documento de origen y derivando al supervisor cuando no hay respuesta",
+        "status": "acordado",
+        "depends_on": [
+          2
+        ],
+        "evidence": "Nos gustaría un asistente en la tablet que responda con nuestros manuales de seguridad y procedimientos",
+        "component": "asistente_sobre_documentos",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Unos 40 documentos con respuestas citadas y derivación al supervisor sin inventar respuestas (criterio M del flujo principal con variantes).",
+        "custom_hours": []
+      },
+      {
+        "description": "Encuesta corta de seguimiento a los 30, 60 y 90 días de cada nueva persona",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "un seguimiento a los 30, 60 y 90 días con una encuesta corta",
+        "component": "encuestas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Encuestas programadas en tres momentos con resultados agregados (criterio M).",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 16
+          },
+          {
+            "role": "Frontend",
+            "hours": 12
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 6
+          },
+          {
+            "role": "QA",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "description": "Análisis de rotación por cantera y por supervisor, cruzado con el seguimiento de las nuevas personas",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "cruzarlo con la rotación por cantera y por supervisor",
+        "component": "analitica_de_personas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Historia de cada persona con indicadores de rotación cruzados por cantera y supervisor (criterio M).",
+        "custom_hours": [
+          {
+            "role": "Ingeniería de datos",
+            "hours": 40
+          },
+          {
+            "role": "Ciencia de datos",
+            "hours": 16
+          },
+          {
+            "role": "Backend",
+            "hours": 12
+          },
+          {
+            "role": "Frontend",
+            "hours": 8
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "description": "Piloto de la aplicación en dos canteras, con acompañamiento a supervisores y preparación del despliegue",
+        "status": "condicionado",
+        "depends_on": [
+          1
+        ],
+        "evidence": "Podríamos empezar con un piloto en dos canteras",
+        "component": "formacion_y_cambio",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Piloto en dos sedes con formación de supervisores y despliegue por fases (criterio M).",
+        "custom_hours": [
+          {
+            "role": "Gestión de proyecto",
+            "hours": 24
+          },
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 40
+          }
+        ]
+      },
+      {
+        "description": "Formación de riesgos del lugar para contratistas que entran a las canteras",
+        "status": "opcional",
+        "depends_on": [],
+        "evidence": "los contratistas que entran a las canteras necesitan la formación de riesgos del lugar. Si se puede incluir, mejor, pero no es lo principal",
+        "component": "lecciones_y_cuestionarios",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Segunda audiencia de contenidos de formación; opcional, no se estima (criterio S de primera versión).",
+        "custom_hours": []
+      }
+    ],
+    "deadline": {
+      "amount": 4,
+      "unit": "meses",
+      "evidence": "en unos cuatro meses"
+    }
+  }
+}

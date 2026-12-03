@@ -49,7 +49,12 @@ class ValueProposition(BaseModel):
     solution: str = Field(description="La solución propuesta, en un párrafo")
     benefits: list[str] = Field(description="Beneficios concretos para el cliente")
     out_of_scope: list[str] = Field(description="Lo que no incluye la propuesta")
-    assumptions: list[str] = Field(description="Supuestos y condiciones que el cliente debe conocer, incluidos los legales")
+    assumptions: list[str] = Field(
+        description=(
+            "Condiciones que el cliente debe conocer: las fijas de la consultora, incluidas las legales, "
+            "y las que dijo el cliente en la reunión. Nada que la reunión no decidió"
+        )
+    )
 
 
 class EstimationDraft(BaseModel):

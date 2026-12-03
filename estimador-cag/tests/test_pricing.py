@@ -91,9 +91,9 @@ def test_rate_is_capped_at_the_market_price():
 def test_alerts_are_only_what_depends_on_the_estimate():
     """El margen del 30 %, el tope de 150 USD/h y el rango de tarifas son política de la empresa: van
     como contexto en su sección, no como alertas, y las alertas salen una sola vez, en el resumen."""
-    pricing = pricing_of(ESTIMATION_EXAMPLES[1].draft)  # 120.23 USD/h, un punto sin decidir
+    pricing = pricing_of(ESTIMATION_EXAMPLES[1].draft)  # 120.23 USD/h, dos puntos por confirmar
     warnings = [check.text for check in pricing.checks if check.status == WARNING]
-    assert warnings and all("sin decidir" in text for text in warnings)
+    assert warnings and all("por confirmar" in text for text in warnings)
 
     report = build_internal_report(pricing)
     assert all(report.count(text) == 1 for text in warnings)
@@ -125,10 +125,10 @@ def test_open_scope_questions_are_flagged_not_estimated():
     assert "## 10. Puntos por confirmar" in proposal and "sistema de despacho" in proposal
     assert not any("despacho" in task.name for task in with_questions.plan.tasks)
     warnings = [check.text for check in with_questions.checks if check.status == WARNING]
-    assert any("sin decidir" in text for text in warnings)
+    assert any("puntos por confirmar" in text for text in warnings)
     without = pricing_of(ESTIMATION_EXAMPLES[0].draft)
     assert "Puntos por confirmar" not in build_client_proposal(without)
-    assert not any("sin decidir" in check.text for check in without.checks)
+    assert not any("por confirmar" in check.text for check in without.checks)
 
 
 @pytest.mark.parametrize(

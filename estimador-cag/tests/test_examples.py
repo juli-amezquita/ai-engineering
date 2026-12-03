@@ -8,6 +8,7 @@ from app.services.catalog_hours import REVIEW, inventory_hours, needs_model_hour
 from app.services.draft_assembly import assemble_draft, work_items
 from app.services.planning import build_plan
 from app.services.pricing import price_project
+from app.services.scope_rules import scope_warnings
 
 EXAMPLES = pytest.mark.parametrize("example", ESTIMATION_EXAMPLES, ids=lambda e: e.draft.project_name[:30])
 
@@ -34,8 +35,8 @@ def test_only_components_without_public_hours_carry_their_own(example):
 def test_the_evidence_comes_from_the_meeting(example):
     for requirement in example.inventory.requirements:
         assert requirement.evidence == PROPOSAL or requirement.evidence in example.meeting_summary, requirement.evidence
-    for decision in example.inventory.open_decisions:
-        assert decision.evidence in example.meeting_summary
+    for question in example.inventory.open_questions:
+        assert question.evidence in example.meeting_summary
 
 
 @EXAMPLES
@@ -59,7 +60,18 @@ def test_the_first_reference_lasts_what_qsm_says():
 
 
 def test_what_was_not_agreed_becomes_an_open_question():
-    assert [len(example.draft.open_scope_questions) for example in ESTIMATION_EXAMPLES] == [0, 1, 1]
+    assert [len(example.draft.open_scope_questions) for example in ESTIMATION_EXAMPLES] == [0, 2, 1]
+
+
+@EXAMPLES
+def test_the_references_follow_the_scope_rules(example):
+    """Nada depende de una pregunta sin estar por confirmar, el plan no nombra lo que está por
+    confirmar y los supuestos no resuelven ninguna pregunta."""
+    assert not scope_warnings(example.inventory, example.plan.phases)
+    assumptions = " ".join(example.plan.value_proposition.assumptions)
+    for question in example.inventory.open_questions:
+        for option in question.options:
+            assert option not in assumptions
 
 
 def test_items_without_catalog_hours_are_marked_for_review():

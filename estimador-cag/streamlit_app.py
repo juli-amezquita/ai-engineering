@@ -83,6 +83,7 @@ STATUS_LABELS = {
     "opcional": "opcional, por confirmar",
     "condicionado": "condicionado, por confirmar",
     "excluido": "excluido",
+    "depende": "depende de una pregunta, por confirmar",
 }
 
 

@@ -1,0 +1,181 @@
+{
+  "etiqueta": "alcance-antes-premezclado",
+  "config": {
+    "label": "alcance-antes-premezclado",
+    "kind": "inventario",
+    "transcription": "transcripciones/rotacion_conductores_premezclado.txt",
+    "transcription_fingerprint": "95808e08f7d0",
+    "scope_changes_fingerprint": null,
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "system_prompt_fingerprint": "b92849651e4d",
+    "git_commit": "6b97d10",
+    "runs": 10,
+    "started_at": "2026-12-02T19:35:37"
+  },
+  "llamadas": 10,
+  "validas": 10,
+  "fallidas": [],
+  "cifras": {
+    "Horas base": {
+      "media": 1750.5,
+      "mediana": 1734.5,
+      "minimo": 1492,
+      "maximo": 1932,
+      "desviacion_estandar": 138.80461887928018,
+      "amplitud": 0.2949061662198391,
+      "cv": 0.07929426956828345
+    },
+    "Horas del catálogo": {
+      "media": 837.8,
+      "mediana": 833.0,
+      "minimo": 702,
+      "maximo": 916,
+      "desviacion_estandar": 71.2769247372528,
+      "amplitud": 0.3048433048433048,
+      "cv": 0.08507630071288232
+    },
+    "Horas a revisar (del modelo)": {
+      "media": 140.0,
+      "mediana": 136.0,
+      "minimo": 84,
+      "maximo": 212,
+      "desviacion_estandar": 43.645032808887755,
+      "amplitud": 1.5238095238095237,
+      "cv": 0.31175023434919824
+    },
+    "Requisitos estimados": {
+      "media": 11.0,
+      "mediana": 11.0,
+      "minimo": 11,
+      "maximo": 11,
+      "desviacion_estandar": 0.0,
+      "amplitud": 0.0,
+      "cv": 0.0
+    },
+    "Requisitos por confirmar": {
+      "media": 3.8,
+      "mediana": 4.0,
+      "minimo": 3,
+      "maximo": 4,
+      "desviacion_estandar": 0.4216370213557839,
+      "amplitud": 0.33333333333333326,
+      "cv": 0.11095711088310103
+    },
+    "Preguntas por confirmar": {
+      "media": 2.7,
+      "mediana": 3.0,
+      "minimo": 2,
+      "maximo": 3,
+      "desviacion_estandar": 0.48304589153964794,
+      "amplitud": 0.5,
+      "cv": 0.17890588575542515
+    },
+    "Preguntas con una opción supuesta": {
+      "media": 2.7,
+      "mediana": 3.0,
+      "minimo": 2,
+      "maximo": 3,
+      "desviacion_estandar": 0.48304589153964794,
+      "amplitud": 0.5,
+      "cv": 0.17890588575542515
+    },
+    "Acordados que dependen de una pregunta": {
+      "media": 0.0,
+      "mediana": 0.0,
+      "minimo": 0,
+      "maximo": 0,
+      "desviacion_estandar": 0.0,
+      "amplitud": null,
+      "cv": null
+    },
+    "Estimados con una frase dudosa": {
+      "media": 0.1,
+      "mediana": 0.0,
+      "minimo": 0,
+      "maximo": 1,
+      "desviacion_estandar": 0.31622776601683794,
+      "amplitud": null,
+      "cv": 3.162277660168379
+    }
+  },
+  "plataformas": {
+    "web": 10
+  },
+  "componentes": {
+    "cuentas_y_roles": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 10
+      }
+    },
+    "inicio_sesion_unico": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "archivos": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 9,
+        "M": 1
+      }
+    },
+    "notificaciones": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 1,
+        "S": 9
+      }
+    },
+    "panel_administracion": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 7,
+        "S": 3
+      }
+    },
+    "varios_idiomas": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "lecciones_y_cuestionarios": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 5,
+        "S": 5
+      }
+    },
+    "integracion_hris": {
+      "llamadas": 10,
+      "tamanos": {
+        "L": 10
+      }
+    },
+    "paneles_y_reportes": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 3,
+        "M": 7
+      }
+    },
+    "analitica_de_personas": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 9,
+        "S": 1
+      }
+    },
+    "encuestas": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 8,
+        "S": 2
+      }
+    }
+  },
+  "costo_total_usd": 0.0547
+}

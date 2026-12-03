@@ -1,0 +1,315 @@
+{
+  "run": 6,
+  "ok": true,
+  "model": "claude-haiku-5-5",
+  "input_tokens": 4893,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 7938,
+  "output_tokens": 9591,
+  "latency_ms": 38410,
+  "estimated_cost_usd": 0.005364,
+  "calls": [
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 4893,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 7938,
+      "output_tokens": 9591,
+      "latency_ms": 38410,
+      "retries": 0,
+      "label": "Inventario",
+      "estimated_cost_usd": 0.005364
+    }
+  ],
+  "completed": [],
+  "inventory": {
+    "is_software_project": true,
+    "not_software_reason": "",
+    "product_types": [
+      "incorporacion",
+      "analitica_personas",
+      "encuestas"
+    ],
+    "platform": "web",
+    "platform_reason": "Marta pide que se abra desde un enlace sin instalar y Tomás lo confirma: web que funcione bien en el celular, sin app nativa.",
+    "requirements": [
+      {
+        "description": "Historial de cada persona (altas, bajas, cambios de puesto y de supervisor) con indicadores de rotación por planta, por despachador (supervisor de ADP) y por mes",
+        "status": "acordado",
+        "evidence": "Y en el tiempo, por mes, y quién se fue y cuándo había entrado. Con la historia de cada persona.",
+        "component": "analitica_de_personas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Modelo con historia por persona y varios cortes de rotación; no es un producto completo",
+        "custom_hours": [
+          {
+            "role": "Ingeniería de datos",
+            "hours": 60
+          },
+          {
+            "role": "Ciencia de datos",
+            "hours": 16
+          },
+          {
+            "role": "Backend",
+            "hours": 12
+          },
+          {
+            "role": "Liderazgo técnico",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "description": "Panel de rotación por planta, por despachador y por mes, con filtros, y costo de reponer un conductor (11.500 dólares) visible en el panel",
+        "status": "acordado",
+        "evidence": "Ah, y el costo de reponer un conductor, los once mil quinientos, que se vea en el panel",
+        "component": "paneles_y_reportes",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Varios indicadores y filtros por planta, despachador y mes, con visibilidad distinta por rol",
+        "custom_hours": []
+      },
+      {
+        "description": "Lectura de ADP (altas, bajas, puesto, planta y supervisor), solo lectura, sin escribir en ADP ni tocar la nómina",
+        "status": "acordado",
+        "evidence": "Solo leer de ADP los datos de las personas: altas, bajas, puesto, planta, supervisor. Nada de escribir en ADP.",
+        "component": "integracion_hris",
+        "size": "L",
+        "quantity": 1,
+        "size_reason": "ADP figura en el catálogo como ejemplo de L por requerir acuerdo de partner o certificados",
+        "custom_hours": []
+      },
+      {
+        "description": "Conexión con el sistema de despacho",
+        "status": "excluido",
+        "evidence": "el despacho no lo toquen. Eso es de otro proveedor y cada vez que alguien lo toca se cae algo. Fuera.",
+        "component": "integracion_servicio_externo",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "La reunión lo deja fuera del alcance",
+        "custom_hours": []
+      },
+      {
+        "description": "Cuentas de conductores con número de teléfono y de personal de oficina con Microsoft 365, con permisos por rol: cada despachador ve sus conductores, gerentes de planta su planta, RR. HH. todo",
+        "status": "acordado",
+        "evidence": "Cada despachador ve sus conductores y ya. Los gerentes de planta, su planta. Y Marta y Karen ven todo.",
+        "component": "cuentas_y_roles",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Más de un tipo de usuario, con registro por teléfono y permisos por rol",
+        "custom_hours": []
+      },
+      {
+        "description": "Entrar con Microsoft 365 para el personal de oficina",
+        "status": "acordado",
+        "evidence": "me gustaría que nosotros entremos con esa cuenta.",
+        "component": "inicio_sesion_unico",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Un solo proveedor, Microsoft 365, para la oficina",
+        "custom_hours": []
+      },
+      {
+        "description": "Orientación de seguridad para conductores: unas cuatro horas de videos y un examen en el celular, con seguimiento del avance de cada persona",
+        "status": "acordado",
+        "evidence": "la orientación son unas cuatro horas de videos y un examen",
+        "component": "lecciones_y_cuestionarios",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Primera versión: videos y examen con seguimiento, sin casos límite",
+        "custom_hours": []
+      },
+      {
+        "description": "Carga de la licencia comercial y la foto de la tarjeta médica DOT con su fecha de vencimiento",
+        "status": "acordado",
+        "evidence": "Solo la fecha de vencimiento y una foto del documento. Nada del examen.",
+        "component": "archivos",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Subida de dos documentos con fecha de vencimiento",
+        "custom_hours": []
+      },
+      {
+        "description": "Aviso 60 días antes del vencimiento de la tarjeta médica, a RR. HH. y al despachador",
+        "status": "acordado",
+        "evidence": "Que avise antes de que venza, a mí y al despachador. Sesenta días.",
+        "component": "notificaciones",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Un recordatorio programado por vencimiento a dos destinatarios",
+        "custom_hours": []
+      },
+      {
+        "description": "Interfaz de la aplicación y de las encuestas en inglés y español",
+        "status": "acordado",
+        "evidence": "Sí, todo en los dos idiomas.",
+        "component": "varios_idiomas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Dos idiomas en una primera versión",
+        "custom_hours": []
+      },
+      {
+        "description": "Tres encuestas anónimas de tres preguntas en el celular: a los 30 días, a los 90 días y de salida",
+        "status": "acordado",
+        "evidence": "Una encuesta corta a los treinta y a los noventa días de entrar, en el celular, anónima.",
+        "component": "encuestas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Varias encuestas programadas y puntuales con resultados agregados",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 24
+          },
+          {
+            "role": "Frontend",
+            "hours": 12
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 8
+          },
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "description": "Panel de administración para que RR. HH. cambie videos y preguntas de encuesta sin llamar a la consultora",
+        "status": "acordado",
+        "evidence": "Necesitamos poder cambiar los videos y las preguntas sin llamarlos a ustedes cada vez.",
+        "component": "panel_administracion",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Administración de contenidos y encuestas por dos personas del equipo de RR. HH.",
+        "custom_hours": []
+      },
+      {
+        "description": "Conservación de la licencia y la foto de la tarjeta médica, plazo según lo que diga la ley, por confirmar",
+        "status": "condicionado",
+        "evidence": "Pongan lo que diga la ley, pero eso lo confirmo yo.",
+        "component": "privacidad_datos",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Solo la conservación de datos; el plazo queda por confirmar con el abogado del cliente",
+        "custom_hours": []
+      },
+      {
+        "description": "Chat entre supervisores y conductores",
+        "status": "excluido",
+        "evidence": "No metamos un chat.",
+        "component": "chat",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "La reunión lo deja fuera; los conductores ya usan WhatsApp",
+        "custom_hours": []
+      },
+      {
+        "description": "Modelo predictivo de quién se va a ir, como alerta de riesgo, para una segunda etapa y cotizado aparte",
+        "status": "opcional",
+        "evidence": "el modelo predictivo queda como opcional, para una segunda etapa, y lo cotizamos aparte si quieren.",
+        "component": "modelo_predictivo",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Modelo con validación y explicación para los usuarios; se cotiza aparte",
+        "custom_hours": [
+          {
+            "role": "Ciencia de datos",
+            "hours": 60
+          },
+          {
+            "role": "IA / ML",
+            "hours": 40
+          },
+          {
+            "role": "Ingeniería de datos",
+            "hours": 24
+          },
+          {
+            "role": "Backend",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "description": "Prueba de sesgo del modelo predictivo, solo si se hace",
+        "status": "condicionado",
+        "evidence": "habría que probar que no trata distinto a ningún grupo",
+        "component": "prueba_de_sesgo",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Depende de que se haga el modelo predictivo",
+        "custom_hours": [
+          {
+            "role": "Ciencia de datos",
+            "hours": 24
+          },
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 16
+          },
+          {
+            "role": "Liderazgo técnico",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "description": "Acompañar el piloto en Riverside y formar a los supervisores, por confirmar",
+        "status": "condicionado",
+        "evidence": "Puede que lo hagamos nosotros. No sé todavía.",
+        "component": "formacion_y_cambio",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Depende de quién acompañe el piloto",
+        "custom_hours": [
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 40
+          },
+          {
+            "role": "Gestión de proyecto",
+            "hours": 8
+          }
+        ]
+      }
+    ],
+    "open_decisions": [
+      {
+        "question": "¿Quién acompaña el piloto en Riverside y forma a los supervisores?",
+        "options": [
+          "La consultora lo acompaña",
+          "Lo hace el cliente"
+        ],
+        "assumed": "La consultora lo acompaña",
+        "evidence": "Puede que lo hagamos nosotros. No sé todavía."
+      },
+      {
+        "question": "¿Cuánto tiempo se guardan la licencia y la foto de la tarjeta médica?",
+        "options": [
+          "Plazo que fije la ley",
+          "Plazo que defina el cliente tras consultar a su abogado"
+        ],
+        "assumed": "Plazo que fije la ley",
+        "evidence": "Uy, eso no lo sé. Lo tengo que consultar con el abogado."
+      },
+      {
+        "question": "¿De dónde sale el despachador de cada conductor?",
+        "options": [
+          "Supervisor de ADP",
+          "Sistema de despacho (fuera de alcance)"
+        ],
+        "assumed": "Supervisor de ADP",
+        "evidence": "Pero en ADP está el supervisor, que en la práctica es el despachador."
+      }
+    ],
+    "deadline": {
+      "amount": 3,
+      "unit": "meses",
+      "evidence": "Digamos tres meses desde que arranquen."
+    }
+  }
+}

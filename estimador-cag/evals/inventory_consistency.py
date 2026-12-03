@@ -5,6 +5,10 @@ el catálogo. Como los componentes y los tamaños son una lista cerrada, se pued
 entre llamadas: qué componentes aparecen siempre, cuáles solo a veces y con qué tamaño. Las horas
 que pone el modelo (componentes sin referencia o a medida) se separan de las del catálogo.
 
+También mide el alcance (app/services/scope_rules.py): las preguntas por confirmar, las que traían
+una opción supuesta (los inventarios de antes del 2 de diciembre), lo que queda por confirmar, lo
+acordado que depende de una pregunta y lo estimado con una frase dudosa en la reunión.
+
 Cada llamada cuesta dinero, así que no corre en los tests ni en el pipeline:
 
     uv run python -m evals.inventory_consistency run transcripciones/onboarding_seguridad_canteras.txt --runs 10 --label inventario-v1
@@ -26,9 +30,10 @@ from pydantic import ValidationError
 from app.config import get_settings
 from app.context.catalog import COMPONENTS, CUSTOM
 from app.schemas.inventory import ScopeInventory
-from app.services.catalog_hours import CATALOG, REVIEW, InventoryHours, agreed, inventory_hours
+from app.services.catalog_hours import CATALOG, REVIEW, InventoryHours, inventory_hours
 from app.services.formatting import number
 from app.services.inventory_service import InventoryResult, generate_inventory, get_inventory_prompt
+from app.services.scope_rules import depends_on_question, doubtful, estimated, pending, questions_of
 from evals import consistency
 from evals.consistency import (
     CONFIG_FILE,
@@ -39,13 +44,12 @@ from evals.consistency import (
     _num,
     _pct,
     _shown,
+    assumed_options,
     fingerprint,
     git_commit,
     run_many,
+    upgrade_inventory,
 )
-
-STATUSES = ("acordado", "opcional", "condicionado", "excluido")
-
 
 def inventory_record(result: InventoryResult) -> dict:
     """Lo que se guarda de un inventario: sus llamadas, sumadas y una a una, y el inventario."""
@@ -72,12 +76,13 @@ class InventoryMetrics:
     cost_usd: float | None = None
     latency_ms: int = 0
     completed: tuple[str, ...] = ()  # requisitos cuyas horas tuvo que completar una segunda llamada
+    assumed: tuple[str, ...] = ()  # la opción que suponía cada decisión abierta, antes del 2 de diciembre
 
     @property
     def units(self) -> Counter:
-        """Unidades acordadas de cada componente: la suma de sus cantidades."""
+        """Unidades estimadas de cada componente: la suma de sus cantidades."""
         counts: Counter = Counter()
-        for requirement in agreed(self.inventory.requirements):
+        for requirement in estimated(self.inventory):
             counts[requirement.component] += max(requirement.quantity, 1)
         return counts
 
@@ -102,7 +107,7 @@ class InventorySummary:
 
     @property
     def components(self) -> list[str]:
-        """Los componentes acordados en alguna llamada, en el orden del catálogo."""
+        """Los componentes estimados en alguna llamada, en el orden del catálogo."""
         seen = {component for metrics in self.metrics for component in metrics.units}
         return [component for component in [*COMPONENTS, CUSTOM] if component in seen]
 
@@ -113,7 +118,7 @@ class InventorySummary:
         return Counter(
             requirement.size
             for metrics in self.metrics
-            for requirement in agreed(metrics.inventory.requirements)
+            for requirement in estimated(metrics.inventory)
             if requirement.component == component
         )
 
@@ -154,8 +159,12 @@ FIGURES: dict[str, Callable[[InventoryMetrics], float]] = {
     "Horas base": lambda m: m.hours.base_hours,
     "Horas del catálogo": lambda m: m.hours.hours_of(CATALOG),
     "Horas a revisar (del modelo)": lambda m: m.hours.hours_of(REVIEW),
-    "Requisitos acordados": lambda m: m.statuses["acordado"],
-    "Requisitos no acordados": lambda m: sum(m.statuses[s] for s in STATUSES[1:]),
+    "Requisitos estimados": lambda m: len(estimated(m.inventory)),
+    "Requisitos por confirmar": lambda m: len(pending(m.inventory)),
+    "Preguntas por confirmar": lambda m: len(m.inventory.open_questions),
+    "Preguntas con una opción supuesta": lambda m: len(m.assumed),
+    "Acordados que dependen de una pregunta": lambda m: len(depends_on_question(m.inventory)),
+    "Estimados con una frase dudosa": lambda m: len(doubtful(m.inventory)),
 }
 
 
@@ -171,7 +180,7 @@ def load_summary(folder: Path) -> InventorySummary:
             continue
         try:
             # Los inventarios anteriores al plazo no traen el campo: se leen sin plazo.
-            inventory = ScopeInventory.model_validate({"deadline": None, **record["inventory"]})
+            inventory = ScopeInventory.model_validate({"deadline": None, **upgrade_inventory(record["inventory"])})
         except ValidationError as error:
             failures.append({"run": record["run"], "error": f"El inventario no es válido: {error}"})
             continue
@@ -179,7 +188,7 @@ def load_summary(folder: Path) -> InventorySummary:
             InventoryMetrics(
                 record["run"], inventory, inventory_hours(inventory),
                 record.get("estimated_cost_usd"), record.get("latency_ms", 0),
-                tuple(record.get("completed", ())),
+                tuple(record.get("completed", ())), tuple(assumed_options(record["inventory"])),
             )
         )
     return InventorySummary(config.get("label", folder.name), config, tuple(metrics), tuple(failures))
@@ -238,7 +247,7 @@ def render_report(summary: InventorySummary) -> str:
         f"**Horas que faltaban:** {completed} de {n} inventarios necesitaron una segunda llamada para "
         f"completar horas; quedan {without_hours} partidas sin horas.",
         "",
-        "## Componentes acordados",
+        "## Componentes estimados",
         "",
               "| Componente | Llamadas en las que aparece | Tamaños | Unidades por llamada |",
               "|---|---:|---|---:|"]
@@ -250,23 +259,31 @@ def render_report(summary: InventorySummary) -> str:
             f"{min(units)}-{max(units)} |"
         )
     lines += ["", "## Cada llamada", "",
-              "| Llamada | Plataforma | Horas base | Catálogo | A revisar | Acordados | Opcionales | "
-              "Condicionados | Excluidos | Decisiones abiertas |",
-              "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+              "Se estima lo acordado que no depende de ninguna pregunta por confirmar.", "",
+              "| Llamada | Plataforma | Horas base | Catálogo | A revisar | Estimados | Por confirmar | "
+              "Excluidos | Preguntas | Con opción supuesta | Dependen de una pregunta | Con frase dudosa |",
+              "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for m in summary.metrics:
-        st = m.statuses
         lines.append(
             f"| {m.run} | {m.inventory.platform} | {number(m.hours.base_hours)} | "
             f"{number(m.hours.hours_of(CATALOG))} | {number(m.hours.hours_of(REVIEW))} | "
-            f"{st['acordado']} | {st['opcional']} | {st['condicionado']} | {st['excluido']} | "
-            f"{len(m.inventory.open_decisions)} |"
+            f"{len(estimated(m.inventory))} | {len(pending(m.inventory))} | {m.statuses['excluido']} | "
+            f"{len(m.inventory.open_questions)} | {len(m.assumed)} | {len(depends_on_question(m.inventory))} | "
+            f"{len(doubtful(m.inventory))} |"
         )
-    lines += ["", "## Lo que no se acordó y las decisiones abiertas", ""]
+    lines += ["", "## Lo que no se estima, las preguntas y las frases dudosas", ""]
     for m in summary.metrics:
         lines.append(f"**Llamada {m.run}**")
-        pending = [r for r in m.inventory.requirements if r.status != "acordado"]
-        lines += [f"- {r.status}: {r.description}" for r in pending] or ["- Todo acordado"]
-        lines += [f"- Decisión abierta: {d.question} (se asume: {d.assumed})" for d in m.inventory.open_decisions]
+        inventory = m.inventory
+        for number_, question in enumerate(inventory.open_questions, start=1):
+            supposed = f" Se suponía: {m.assumed[number_ - 1]}." if number_ <= len(m.assumed) else ""
+            lines.append(f"- Pregunta {number_}: {question.question} Opciones: {'; '.join(question.options)}.{supposed}")
+        for requirement in pending(inventory):
+            numbers = [n for n in requirement.depends_on if questions_of(requirement, inventory) and 1 <= n <= len(inventory.open_questions)]
+            reason = f"depende de la pregunta {', '.join(map(str, numbers))}" if numbers else requirement.status
+            lines.append(f"- Por confirmar ({reason}): {requirement.description}")
+        lines += [f"- Excluido: {r.description}" for r in inventory.requirements if r.status == "excluido"]
+        lines += [f"- Frase dudosa («{phrase}»): {r.description}" for r, phrase in doubtful(inventory)]
         lines.append("")
     lines += ["## Horas que puso el modelo", "", "Son las que hay que revisar: el catálogo no tiene referencia.", ""]
     for m in summary.metrics:

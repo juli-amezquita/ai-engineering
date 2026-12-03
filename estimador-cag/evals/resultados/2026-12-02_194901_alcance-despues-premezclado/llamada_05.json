@@ -1,0 +1,328 @@
+{
+  "run": 5,
+  "ok": true,
+  "model": "claude-haiku-5-5",
+  "input_tokens": 4893,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 8421,
+  "output_tokens": 10806,
+  "latency_ms": 43407,
+  "estimated_cost_usd": 0.005977,
+  "calls": [
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 4893,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 8421,
+      "output_tokens": 10806,
+      "latency_ms": 43407,
+      "retries": 0,
+      "label": "Inventario",
+      "estimated_cost_usd": 0.005977
+    }
+  ],
+  "completed": [],
+  "inventory": {
+    "is_software_project": true,
+    "not_software_reason": "",
+    "product_types": [
+      "incorporacion",
+      "encuestas",
+      "analitica_personas"
+    ],
+    "platform": "web",
+    "platform_reason": "Luis: con que abra bien en el celular es suficiente, no hace falta bajar nada. Marta: mejor que se abra desde un enlace, sin instalar. Se decide web sin app nativa.",
+    "open_questions": [
+      {
+        "question": "¿De dónde sale el despachador de cada conductor: del supervisor de ADP o de otra fuente?",
+        "options": [
+          "Supervisor de ADP",
+          "Otra fuente de datos"
+        ],
+        "evidence": "en ADP está el supervisor, que en la práctica es el despachador. Bueno, en la mayoría de los casos. Lo revisamos."
+      },
+      {
+        "question": "¿Quién acompaña el piloto en Riverside y la formación de los supervisores: la consultora o el equipo del cliente?",
+        "options": [
+          "La consultora",
+          "El equipo del cliente"
+        ],
+        "evidence": "Puede que lo hagamos nosotros. No sé todavía."
+      },
+      {
+        "question": "¿Cuánto tiempo hay que guardar las fotos de la licencia y de la tarjeta médica?",
+        "options": [
+          "Plazo que fije la ley, confirmado por el abogado del cliente"
+        ],
+        "evidence": "Uy, eso no lo sé. Lo tengo que consultar con el abogado. Pongan lo que diga la ley, pero eso lo confirmo yo."
+      }
+    ],
+    "requirements": [
+      {
+        "description": "Panel de rotación por planta, por despachador y por mes, con el costo de reponer un conductor de once mil quinientos dólares",
+        "status": "acordado",
+        "depends_on": [
+          1
+        ],
+        "evidence": "un panel de rotación por planta, por despachador y por mes",
+        "component": "paneles_y_reportes",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Varios filtros (planta, despachador, mes) y un indicador de costo: flujo principal con variantes",
+        "custom_hours": []
+      },
+      {
+        "description": "Historia de cada persona (altas, bajas, cambios de puesto, planta y supervisor) con indicadores de rotación cruzados con los datos de ADP",
+        "status": "acordado",
+        "depends_on": [
+          1
+        ],
+        "evidence": "Con la historia de cada persona.",
+        "component": "analitica_de_personas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Modelo con historia de cada persona e indicadores de rotación con varias fuentes: más de un flujo",
+        "custom_hours": [
+          {
+            "role": "Ingeniería de datos",
+            "hours": 24
+          },
+          {
+            "role": "Backend",
+            "hours": 12
+          },
+          {
+            "role": "Ciencia de datos",
+            "hours": 6
+          }
+        ]
+      },
+      {
+        "description": "Leer de ADP los datos de las personas (altas, bajas, puesto, planta, supervisor), solo lectura",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Solo leer de ADP los datos de las personas: altas, bajas, puesto, planta, supervisor. Nada de escribir en ADP.",
+        "component": "integracion_hris",
+        "size": "L",
+        "quantity": 1,
+        "size_reason": "ADP, como en el ejemplo de tamaño L del catálogo, requiere acuerdo de partner",
+        "custom_hours": []
+      },
+      {
+        "description": "Acceso de conductores con su número de teléfono y permisos por rol: cada conductor ve lo suyo, cada despachador sus conductores, cada gerente de planta su planta, RR. HH. todo",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Los conductores no tienen correo de la empresa. Y algo más simple, con su número de teléfono, por ejemplo.",
+        "component": "cuentas_y_roles",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Varios tipos de usuario con permisos distintos: más de un tipo de usuario",
+        "custom_hours": []
+      },
+      {
+        "description": "Entrar con la cuenta de Microsoft 365 para el personal de oficina",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Los de oficina sí, con Microsoft 365, y me gustaría que nosotros entremos con esa cuenta.",
+        "component": "inicio_sesion_unico",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Un solo proveedor, primera versión",
+        "custom_hours": []
+      },
+      {
+        "description": "Subir y guardar la licencia comercial y la tarjeta médica del DOT, con foto y fecha de vencimiento",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Solo la fecha de vencimiento y una foto del documento.",
+        "component": "archivos",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Primera versión: subir y mostrar dos tipos de documento",
+        "custom_hours": []
+      },
+      {
+        "description": "Aviso sesenta días antes del vencimiento de la tarjeta médica, a RR. HH. y al despachador",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Y que avise antes de que venza, a mí y al despachador. Sesenta días.",
+        "component": "notificaciones",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Un recordatorio programado por vencimiento: primera versión",
+        "custom_hours": []
+      },
+      {
+        "description": "Orientación de seguridad en videos con examen, hecha por el conductor desde el celular",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "La orientación son unas cuatro horas de videos y un examen.",
+        "component": "lecciones_y_cuestionarios",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Primera versión: videos y examen con seguimiento del avance",
+        "custom_hours": []
+      },
+      {
+        "description": "Interfaz y contenidos en inglés y en español",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Más del sesenta por ciento de los conductores prefiere español. Sí, todo en los dos idiomas.",
+        "component": "varios_idiomas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Dos idiomas, primera versión",
+        "custom_hours": []
+      },
+      {
+        "description": "Encuestas anónimas de tres preguntas a los 30 y a los 90 días de entrar, y una de salida, con resultados agregados",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Una encuesta corta a los treinta y a los noventa días de entrar, en el celular, anónima. Y una cuando se van, la de salida.",
+        "component": "encuestas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Tres disparadores y resultados agregados: primera versión",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 10
+          },
+          {
+            "role": "Frontend",
+            "hours": 8
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "description": "Panel de administración para que RR. HH. cambie videos y preguntas de encuesta sin pedir cambios",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Necesitamos poder cambiar los videos y las preguntas sin llamarlos a ustedes cada vez.",
+        "component": "panel_administracion",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Primera versión: gestión de videos y preguntas",
+        "custom_hours": []
+      },
+      {
+        "description": "Conservación y borrado de las fotos de licencia y tarjeta médica, según el plazo que fije la ley",
+        "status": "acordado",
+        "depends_on": [
+          3
+        ],
+        "evidence": "Pongan lo que diga la ley, pero eso lo confirmo yo.",
+        "component": "privacidad_datos",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Solo conservación y borrado de fotos de documentos",
+        "custom_hours": []
+      },
+      {
+        "description": "Piloto acompañado en Riverside con formación de supervisores, si lo hace la consultora",
+        "status": "condicionado",
+        "depends_on": [
+          2
+        ],
+        "evidence": "Puede que lo hagamos nosotros. No sé todavía.",
+        "component": "formacion_y_cambio",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Un piloto en una planta con formación de supervisores: flujo con variantes",
+        "custom_hours": [
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 24
+          },
+          {
+            "role": "Gestión de proyecto",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "description": "Modelo que predice el riesgo de que un conductor se vaya, con validación y explicación para los usuarios",
+        "status": "opcional",
+        "depends_on": [],
+        "evidence": "el modelo predictivo queda como opcional, para una segunda etapa, y lo cotizamos aparte si quieren.",
+        "component": "modelo_predictivo",
+        "size": "L",
+        "quantity": 1,
+        "size_reason": "Modelo de aprendizaje automático con validación y explicación: producto completo",
+        "custom_hours": [
+          {
+            "role": "Ciencia de datos",
+            "hours": 40
+          },
+          {
+            "role": "IA / ML",
+            "hours": 40
+          },
+          {
+            "role": "Ingeniería de datos",
+            "hours": 16
+          },
+          {
+            "role": "Backend",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "description": "Prueba de sesgo del modelo predictivo para comprobar que no trata distinto a grupos protegidos",
+        "status": "opcional",
+        "depends_on": [],
+        "evidence": "Si se hace, habría que probar que no trata distinto a ningún grupo, y que lo use una persona, no que decida solo.",
+        "component": "prueba_de_sesgo",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Medición y documentación por grupos: flujo con variantes",
+        "custom_hours": [
+          {
+            "role": "Ciencia de datos",
+            "hours": 24
+          },
+          {
+            "role": "IA / ML",
+            "hours": 16
+          },
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "description": "Chat dentro de la aplicación entre supervisores y conductores",
+        "status": "excluido",
+        "depends_on": [],
+        "evidence": "Olvídenlo, nada de chat.",
+        "component": "chat",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Excluido por la reunión; no se estima",
+        "custom_hours": []
+      },
+      {
+        "description": "Integración con el sistema de despacho",
+        "status": "excluido",
+        "depends_on": [],
+        "evidence": "el despacho no lo toquen. Eso es de otro proveedor. Fuera.",
+        "component": "integracion_servicio_externo",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Excluido por la reunión; no se estima",
+        "custom_hours": []
+      }
+    ],
+    "deadline": {
+      "amount": 3,
+      "unit": "meses",
+      "evidence": "Digamos tres meses desde que arranquen."
+    }
+  }
+}

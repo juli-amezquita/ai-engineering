@@ -1,0 +1,13 @@
+{
+  "label": "alcance-despues-premezclado",
+  "kind": "inventario",
+  "transcription": "transcripciones/rotacion_conductores_premezclado.txt",
+  "transcription_fingerprint": "95808e08f7d0",
+  "scope_changes_fingerprint": null,
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "system_prompt_fingerprint": "440c94a33285",
+  "git_commit": "6b97d10 con cambios sin commit en app/",
+  "runs": 10,
+  "started_at": "2026-12-02T19:49:01"
+}

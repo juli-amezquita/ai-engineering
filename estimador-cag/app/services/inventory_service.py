@@ -6,14 +6,13 @@ structured outputs, streaming y el system prompt en la caché del proveedor.
 
 Los componentes sin horas en el catálogo necesitan horas del modelo, y a veces el modelo deja la
 lista vacía. El esquema no puede exigir una lista con elementos (la API no admite esa restricción),
-así que Python lo comprueba: si a algún requisito acordado le faltan horas, una llamada corta pide
+así que Python lo comprueba: si a algún requisito que se estima le faltan horas, una llamada corta pide
 solo esas horas. Si siguen faltando, el inventario falla en vez de dar una estimación incompleta.
 
 Con `on_event`, avisa el avance (app/services/progress.py): los requisitos a medida que el modelo
 los escribe y un resumen al terminar.
 """
 
-from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -36,6 +35,7 @@ from app.services.progress import (
     watch,
 )
 from app.services.prompt_builder import build_user_message
+from app.services.scope_rules import estimated, pending
 
 
 @dataclass(frozen=True)
@@ -86,16 +86,19 @@ def fill_hours(inventory: ScopeInventory, positions: list[int], answer: MissingH
 
 
 def inventory_summary(inventory: ScopeInventory) -> str:
-    """Por ejemplo: "15 requisitos: 12 acordados, 2 por confirmar y 1 excluido"."""
-    counts = Counter(requirement.status for requirement in inventory.requirements)
-    parts = [plural(counts["acordado"], "acordado", "acordados")]
-    pending = counts["opcional"] + counts["condicionado"]
-    if pending:
-        parts.append(f"{pending} por confirmar")
-    if counts["excluido"]:
-        parts.append(plural(counts["excluido"], "excluido", "excluidos"))
+    """Por ejemplo: "15 requisitos: 12 se estiman, 2 por confirmar y 1 excluido; 1 pregunta abierta"."""
+    excluded = sum(1 for requirement in inventory.requirements if requirement.status == "excluido")
+    parts = [plural(len(estimated(inventory)), "se estima", "se estiman")]
+    not_estimated = len(pending(inventory))
+    if not_estimated:
+        parts.append(f"{not_estimated} por confirmar")
+    if excluded:
+        parts.append(plural(excluded, "excluido", "excluidos"))
     detail = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " y " + parts[-1]
-    return f"{plural(len(inventory.requirements), 'requisito', 'requisitos')}: {detail}"
+    summary = f"{plural(len(inventory.requirements), 'requisito', 'requisitos')}: {detail}"
+    if inventory.open_questions:
+        summary += f"; {plural(len(inventory.open_questions), 'pregunta abierta', 'preguntas abiertas')}"
+    return summary
 
 
 async def generate_inventory(

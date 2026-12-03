@@ -27,7 +27,7 @@ from .conftest import model_response
 from .test_inventory import SAMPLE, inventory, requirement
 
 
-def plan(*assignments: tuple[int, int, int]) -> PlanDraft:
+def plan(*assignments: tuple[int, int, int], client_questions: tuple[str, ...] = ()) -> PlanDraft:
     example = ESTIMATION_EXAMPLES[1].draft
     return PlanDraft(
         project_name="Formación de seguridad en tablet",
@@ -42,6 +42,7 @@ def plan(*assignments: tuple[int, int, int]) -> PlanDraft:
         assignments=[WorkAssignment(item=i, first_phase=f, last_phase=l) for i, f, l in assignments],
         expenses=[],
         internal_risks=["El HRIS puede no tener la API que dice el cliente."],
+        client_questions=list(client_questions),
     )
 
 
@@ -86,9 +87,28 @@ def test_message_has_numbered_items_and_what_is_not_agreed():
     assert "7." not in message  # la gestión y el QA no son partidas
     assert "el sistema reparte en todas las etapas «Gestión, liderazgo técnico, QA y lanzamiento»: 168 h" in message
     assert "- Requisito de lecciones_y_cuestionarios (opcional)" in message
-    assert "Se asume: web." in message
+    assert (
+        "## Preguntas por confirmar: no se resuelven\n"
+        "1. ¿Qué datos del HRIS se pueden leer? Opciones: Solo los empleados; También el historial de puestos."
+    ) in message
+    assert "Se asume" not in message
     assert "## Plazo\nEl cliente pidió el producto en 17 semanas («en unos cuatro meses»): las etapas suman 17 semanas." in message
     assert message.endswith("<cambios_de_alcance>\nSin piloto.\n</cambios_de_alcance>")
+
+
+def test_message_says_what_depends_on_a_question():
+    dependent = inventory([*SAMPLE.requirements, requirement("analitica_de_personas", depends_on=[1])])
+    message = build_plan_message("Transcripción", dependent, inventory_hours(dependent))
+    assert "- Requisito de analitica_de_personas (depende de la pregunta 1)" in message
+    assert "analitica" not in message.split("## Requisitos sin acordar")[0]  # no es una partida
+
+
+def test_plan_prompt_does_not_ask_for_assumptions():
+    prompt = get_plan_prompt()
+    assert "supuesto razonable" not in prompt and "la opción que el inventario asume" not in prompt
+    assert "no lo supongas ni lo inventes" in prompt and "`client_questions`" in prompt
+    assert "solo dos cosas: las condiciones fijas de la consultora" in prompt
+    assert '"client_questions": []' in prompt  # las referencias lo muestran vacío
 
 
 def test_without_deadline_the_model_gives_the_weeks():
@@ -108,9 +128,18 @@ def test_assemble_uses_the_catalog_hours():
     assert overhead.name == "Gestión, liderazgo técnico, QA y lanzamiento"
     assert (overhead.first_phase, overhead.last_phase) == (1, 3)
     assert draft.open_scope_questions == [
-        "Requisito de lecciones_y_cuestionarios: se mencionó como deseable, sin decidirlo."
+        "¿Qué datos del HRIS se pueden leer? Opciones: solo los empleados; también el historial de puestos.",
+        "Requisito de lecciones_y_cuestionarios: se mencionó como deseable, sin decidirlo.",
     ]
     assert draft.value_proposition == PLAN.value_proposition
+
+
+def test_the_data_the_plan_lacks_become_points_to_confirm():
+    asked = plan(*((a.item, a.first_phase, a.last_phase) for a in PLAN.assignments),
+                 client_questions=("¿Cuántas tablets hay en cada cantera?", "  "))
+    draft = assemble_draft(SAMPLE, inventory_hours(SAMPLE), asked)
+    assert draft.open_scope_questions[-1] == "¿Cuántas tablets hay en cada cantera?"
+    assert len(draft.open_scope_questions) == 3
 
 
 @pytest.mark.parametrize(
@@ -158,7 +187,8 @@ def test_internal_report_shows_where_the_hours_come_from():
     assert "- **S:** primera versión, solo lo esencial. Son las horas base." in report
     assert "- **M:** con variantes, configuración o varios tipos de usuario. El doble de S." in report
     assert "- **L:** producto completo, con casos límite y pulido. El triple de S." in report
-    assert "**Decisiones abiertas, estimadas con un supuesto:**" in report
+    assert "**Convenciones de la consultora.**" in report
+    assert "Se asume" not in report and "Decisiones abiertas" not in report
     assert result.hours is not None and result.hours.base_hours == result.pricing.base_hours
 
 

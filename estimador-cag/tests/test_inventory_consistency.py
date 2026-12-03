@@ -58,7 +58,8 @@ def test_report_and_comparison(tmp_path):
     report = render_report(load_summary(tmp_path))
     assert "Llamadas válidas: 4 de 5" in report
     assert "| Integración con un sistema de RR. HH. o nómina | 3 de 4 | M ×3 | 0-1 |" in report
-    assert "- opcional: Requisito de lecciones_y_cuestionarios" in report
+    assert "- Por confirmar (opcional): Requisito de lecciones_y_cuestionarios" in report
+    assert "- Pregunta 1: ¿Qué datos del HRIS se pueden leer?" in report
     assert "- Llamada 4: EstimationError: se cortó" in report
     assert "Encuestas a empleados" in report  # horas que puso el modelo
     assert "**Plazo pedido:** 17 semanas en 4 de 4." in report

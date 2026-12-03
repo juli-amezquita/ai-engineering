@@ -3,6 +3,11 @@
 El modelo ve qué cubre cada componente y los criterios de cada tamaño, pero no sus horas: su
 trabajo es leer bien la reunión y clasificar, y las horas las pone Python con el catálogo. Solo ve
 qué componentes no tienen horas de referencia, porque esos los tiene que estimar él.
+
+Tampoco decide el alcance: lo que la reunión no deja claro lo escribe como pregunta por confirmar,
+sin suponer la respuesta, y Python no estima lo que depende de ella (app/services/scope_rules.py).
+Las convenciones de la consultora vienen de ese mismo módulo, para que el prompt y el informe
+interno digan lo mismo.
 """
 
 from app.context.catalog import (
@@ -15,6 +20,7 @@ from app.context.catalog import (
 )
 from app.context.cost_model import ROLES
 from app.schemas.inventory import Requirement
+from app.services.scope_rules import CONVENTIONS
 
 INTRO = """\
 # Rol
@@ -47,30 +53,44 @@ piezas del catálogo, escribe un requisito por pieza, con la misma frase de evid
 usa la cantidad.
 - No incluyas el descubrimiento, la configuración de la aplicación, el diseño general, la gestión \
 ni el QA: el sistema los suma siempre.
-- El tamaño sigue los criterios del componente o, si no tiene, los generales. Usa S salvo que la \
-reunión pida claramente más que una primera versión, y explica el criterio en size_reason.
+- El tamaño sigue los criterios del componente o, si no tiene, los generales, con la convención \
+de tamaño. Explica el criterio en size_reason.
 - Usa "a_medida" solo si ningún componente encaja, y di por qué en size_reason.
 - En los componentes sin horas de referencia y en los "a_medida", pon horas base por perfil, sin \
 imprevistos, solo con estos perfiles: {roles}. Nunca dejes vacías sus horas: cada uno necesita al \
 menos un perfil con horas mayores que 0. En los demás componentes, deja custom_hours vacío.
 
 # Plataforma
-Elige una: {platforms}.
-- Si la reunión no decide la tecnología, asume web, porque una web instalable funciona en tablets \
-y móviles y también sin conexión, salvo que pida algo que solo da una app nativa, como usar el \
-hardware del dispositivo. En ese caso, o si la reunión no lo deja claro, registra la decisión \
-abierta.
+Elige una: {platforms}. Si la reunión no la decide, aplica la convención de plataforma.
 
 # Plazo
 - Si el cliente pide tener el producto en un plazo, regístralo en deadline: la cantidad y la \
 unidad tal como las dijo, sin pasarlas a otra unidad, y la frase que lo respalda. Si da un rango, \
 usa el mayor. Si la cantidad no es entera, pásala a semanas.
 - Si la reunión no fija un plazo, deja deadline en null. Si da una fecha sin decir cuándo empieza \
-el proyecto, déjalo también en null y registra la decisión abierta.
+el proyecto, déjalo también en null y registra la pregunta por confirmar.
 
-# Decisiones abiertas
-Registra las decisiones técnicas o de alcance que la reunión dejó abiertas, con sus opciones y la \
-que asumes en el inventario.
+# Preguntas por confirmar
+Una pregunta por confirmar es algo que la reunión dejó abierto y que cambia cómo se construye algo \
+o cuánto trabajo lleva: alguien dijo que no lo sabe, que lo tiene que ver o consultar, o se \
+plantearon opciones sin elegir una. Por ejemplo, de dónde salen unos datos, dónde se hace un \
+piloto o quién lo acompaña.
+- Escríbelas en open_questions, antes que los requisitos, con sus respuestas posibles en options. \
+No elijas ninguna ni supongas la respuesta: la confirma la consultora con el cliente.
+- En evidence, cita la frase de la reunión que lo deja abierto.
+- Lo que nadie dejó abierto en la reunión no es una pregunta. Los detalles que no se mencionaron, \
+como el formato de unos documentos o la validez legal de una firma, se resuelven en el \
+descubrimiento.
+- Un requisito depende de una pregunta solo si, sin la respuesta, no se sabe qué construir. Pon el \
+número de la pregunta en su depends_on (1 = la primera): el sistema no lo estima. Si solo una \
+parte del requisito depende de la pregunta, escribe esa parte como un requisito aparte, para que \
+lo demás se estime.
+- No registres como pregunta lo que resuelve una convención de la consultora, ni un requisito \
+opcional, condicionado o excluido: por su estado, ya queda fuera de la estimación.
+
+# Convenciones de la consultora
+No son preguntas para el cliente: aplícalas cuando la reunión no decide.
+{conventions}
 
 # Restricciones
 - Usa los datos del cliente tal como aparecen en la transcripción, sin redondearlos.
@@ -112,7 +132,8 @@ def format_catalog() -> str:
 
 def build_inventory_prompt() -> str:
     platforms = "; ".join(f"{key} ({name})" for key, name in PLATFORM_NAMES.items())
-    intro = INTRO.format(roles=", ".join(ROLES), platforms=platforms)
+    conventions = "\n".join(f"- {convention}" for convention in CONVENTIONS)
+    intro = INTRO.format(roles=", ".join(ROLES), platforms=platforms, conventions=conventions)
     return "\n\n".join([intro, format_catalog()])
 
 

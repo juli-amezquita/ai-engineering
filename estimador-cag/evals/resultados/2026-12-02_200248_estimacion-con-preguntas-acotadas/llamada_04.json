@@ -1,0 +1,689 @@
+{
+  "run": 4,
+  "ok": true,
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "input_tokens": 5143,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 27466,
+  "output_tokens": 19562,
+  "latency_ms": 85215,
+  "estimated_cost_usd": 0.01057,
+  "draft": {
+    "is_software_project": true,
+    "not_software_reason": "",
+    "project_name": "Incorporación y formación MSHA para canteras",
+    "project_type": "Web instalable (también en tablets y móviles) con modo sin conexión",
+    "project_summary": "Aplicación web instalable para tablets en las casetas de las canteras, que guía la incorporación de personas nuevas con los módulos de la Parte 46 de MSHA en inglés o español, con videos cortos y cuestionarios. El supervisor marca en la tablet la formación previa a cada tarea y firma ahí mismo; el certificado 5000-23 se genera y guarda solo. Incluye un panel por cantera para el gerente de EHS, avisos antes del vencimiento del reciclaje anual, un seguimiento a los 30, 60 y 90 días cruzado con la rotación por cantera y supervisor, y un piloto en dos canteras. Funciona sin conexión y se sincroniza al recuperarla. El plazo es de 17 semanas.",
+    "value_proposition": {
+      "client_profile": "Productor de áridos del Valle Central de California, con unas 350 personas en nueve canteras y tres plantas de trituración y lavado, que contrata cada año a unas 120 personas, casi todas entre marzo y junio.",
+      "current_situation": "Casi un tercio de las personas nuevas se va antes de los tres meses, y en las entrevistas de salida la primera semana aparece como caótica. La formación MSHA se registra en carpetas de papel y presentaciones en sala, el certificado 5000-23 se firma a mano y se escanea con retraso, y en la última inspección se encontraron registros incompletos en dos canteras y se recibió una citación. Los supervisores pasan buena parte de la mañana comprobando si una persona tiene la formación de una máquina antes de dejarla operarla. Buena parte de la plantilla de cantera prefiere el español y la cobertura de datos es muy mala en varias canteras.",
+      "objectives": [
+        "Acortar la primera semana de las personas nuevas y reducir la salida antes de los tres meses.",
+        "Tener los registros de formación MSHA completos, al día y listos para una inspección.",
+        "Saber en cada momento quién tiene la formación de cada tarea y quién tiene formación pendiente.",
+        "Comprobar con datos si la incorporación funciona, por cantera y por supervisor."
+      ],
+      "solution": "Una aplicación web instalable en tablet, en inglés y español, que funciona sin conexión en las canteras. La persona nueva completa los módulos de la Parte 46 de MSHA con videos cortos y cuestionarios. El supervisor marca en la tablet la formación de cada tarea y firma ahí mismo; el certificado 5000-23 se genera y queda guardado. El sistema avisa antes de que venza el reciclaje anual de cada persona. El gerente de EHS tiene un panel por cantera con quién está al día, quién tiene formación pendiente y qué vence este mes. Un seguimiento a los 30, 60 y 90 días permite cruzar la encuesta con la rotación por cantera y por supervisor.",
+      "benefits": [
+        "Registros MSHA completos y firmados en la fecha, listos para enseñar en una inspección sin buscar papeles.",
+        "Supervisores con más tiempo para la operación, al ver en la tablet qué formación tiene cada persona.",
+        "Avisos a tiempo de los reciclajes anuales, para que nadie opere con la formación vencida.",
+        "Formación en inglés o en español, con el mismo control para todas las canteras."
+      ],
+      "out_of_scope": [
+        "El soporte y el mantenimiento después del acompañamiento de las semanas siguientes al lanzamiento, que se presupuestan aparte.",
+        "El consumo de la nube y de las APIs en producción.",
+        "Las tablets, las licencias de Microsoft 365 y la conexión de datos de las casetas, que son del cliente."
+      ],
+      "assumptions": [
+        "La formación MSHA sigue la Parte 46: 24 horas para cada minero nuevo, 8 de ellas antes de empezar a trabajar, formación en cada tarea antes de hacerla y reciclaje anual de 8 horas. La plataforma registra esa formación, pero la responsabilidad del cumplimiento sigue siendo del cliente.",
+        "Los datos de formación y certificaciones de cada persona son información personal protegida por la CCPA/CPRA, que en California también cubre a los empleados: cada persona ve su registro y el acceso se limita por rol.",
+        "La aplicación funciona sin conexión en las canteras y se sincroniza al recuperar la señal. Las tablets están en las casetas de los supervisores.",
+        "Un 40 % de la plantilla de cantera prefiere el español: la aplicación se ofrece en inglés y en español.",
+        "El piloto se hace en dos canteras antes del despliegue.",
+        "El cliente no tiene sindicato.",
+        "El cliente quiere tener la aplicación antes de la próxima temporada de contratación, en unos cuatro meses."
+      ]
+    },
+    "phases": [
+      {
+        "name": "Descubrimiento y diseño",
+        "weeks": 3,
+        "deliverables": [
+          "Mapa de los módulos de la Parte 46 y del flujo de la primera semana de cada persona nueva",
+          "Prototipos de la aplicación del supervisor, de la persona nueva y del panel de EHS",
+          "Decisión sobre el formato de los certificados 5000-23 con el cliente"
+        ]
+      },
+      {
+        "name": "Construcción de módulos y registros",
+        "weeks": 6,
+        "deliverables": [
+          "Módulos de formación de la Parte 46 con videos cortos y cuestionarios, en inglés y en español",
+          "Marcado de la formación por tarea y firma del supervisor en la tablet",
+          "Generación y guardado automático del certificado 5000-23",
+          "Roles de persona nueva, supervisor, gerente de EHS y directora de RR. HH."
+        ]
+      },
+      {
+        "name": "Uso en campo sin conexión y seguimiento",
+        "weeks": 4,
+        "deliverables": [
+          "Uso sin conexión en las canteras, con sincronización de formación, firmas y certificados",
+          "Avisos antes del vencimiento del reciclaje anual",
+          "Encuesta de seguimiento a los 30, 60 y 90 días"
+        ]
+      },
+      {
+        "name": "Piloto en dos canteras y lanzamiento",
+        "weeks": 4,
+        "deliverables": [
+          "Panel por cantera para el gerente de EHS",
+          "Piloto en dos canteras con formación a supervisores y gerente de EHS",
+          "Análisis de rotación por cantera y por supervisor",
+          "Despliegue en las nueve canteras y acompañamiento después del lanzamiento"
+        ]
+      }
+    ],
+    "tasks": [
+      {
+        "name": "Descubrimiento",
+        "first_phase": 1,
+        "last_phase": 1,
+        "hours": [
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 40
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 40
+          },
+          {
+            "role": "Liderazgo técnico",
+            "hours": 40
+          }
+        ]
+      },
+      {
+        "name": "Configuración, arquitectura y lanzamiento",
+        "first_phase": 1,
+        "last_phase": 4,
+        "hours": [
+          {
+            "role": "Liderazgo técnico",
+            "hours": 31
+          },
+          {
+            "role": "Backend",
+            "hours": 49
+          },
+          {
+            "role": "Frontend",
+            "hours": 41
+          },
+          {
+            "role": "DevOps",
+            "hours": 19
+          }
+        ]
+      },
+      {
+        "name": "Diseño de la interfaz",
+        "first_phase": 1,
+        "last_phase": 2,
+        "hours": [
+          {
+            "role": "Diseño UX/UI",
+            "hours": 90
+          }
+        ]
+      },
+      {
+        "name": "Lecciones, cuestionarios y progreso (M): Módulos de formación de la Parte 46 de MSHA con videos cortos, cuestionarios y seguimiento de cada persona nueva",
+        "first_phase": 2,
+        "last_phase": 3,
+        "hours": [
+          {
+            "role": "Diseño UX/UI",
+            "hours": 38
+          },
+          {
+            "role": "Backend",
+            "hours": 84
+          },
+          {
+            "role": "Frontend",
+            "hours": 70
+          }
+        ]
+      },
+      {
+        "name": "Varios idiomas (S): Interfaz y contenidos en inglés y en español",
+        "first_phase": 2,
+        "last_phase": 3,
+        "hours": [
+          {
+            "role": "Diseño UX/UI",
+            "hours": 5
+          },
+          {
+            "role": "Backend",
+            "hours": 10
+          },
+          {
+            "role": "Frontend",
+            "hours": 9
+          }
+        ]
+      },
+      {
+        "name": "Modo sin conexión y sincronización (M): Uso de la aplicación sin cobertura en las canteras, con sincronización de formación, firmas y certificados al recuperar la conexión",
+        "first_phase": 2,
+        "last_phase": 3,
+        "hours": [
+          {
+            "role": "Diseño UX/UI",
+            "hours": 22
+          },
+          {
+            "role": "Backend",
+            "hours": 49
+          },
+          {
+            "role": "Frontend",
+            "hours": 41
+          }
+        ]
+      },
+      {
+        "name": "A medida (M): El supervisor marca en la tablet la formación previa a cada tarea de cada persona",
+        "first_phase": 2,
+        "last_phase": 3,
+        "hours": [
+          {
+            "role": "Backend",
+            "hours": 24
+          },
+          {
+            "role": "Frontend",
+            "hours": 20
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 8
+          },
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 6
+          }
+        ]
+      },
+      {
+        "name": "Documentos generados y firmas en pantalla (M): Generación y guardado automático del certificado 5000-23 con la firma del supervisor en pantalla",
+        "first_phase": 2,
+        "last_phase": 3,
+        "hours": [
+          {
+            "role": "Backend",
+            "hours": 24
+          },
+          {
+            "role": "Frontend",
+            "hours": 12
+          },
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "name": "Notificaciones y recordatorios (S): Aviso a cada persona y supervisor antes de que venza el reciclaje anual de formación",
+        "first_phase": 3,
+        "last_phase": 4,
+        "hours": [
+          {
+            "role": "Diseño UX/UI",
+            "hours": 5
+          },
+          {
+            "role": "Backend",
+            "hours": 10
+          },
+          {
+            "role": "Frontend",
+            "hours": 9
+          }
+        ]
+      },
+      {
+        "name": "Paneles y reportes (M): Panel por cantera para el gerente de EHS: quién está al día, quién tiene formación pendiente y qué vence este mes",
+        "first_phase": 3,
+        "last_phase": 4,
+        "hours": [
+          {
+            "role": "Diseño UX/UI",
+            "hours": 19
+          },
+          {
+            "role": "Backend",
+            "hours": 42
+          },
+          {
+            "role": "Frontend",
+            "hours": 35
+          }
+        ]
+      },
+      {
+        "name": "Cuentas de usuario y roles (M): Roles diferenciados para persona nueva, supervisor, gerente de EHS y directora de RR. HH.",
+        "first_phase": 2,
+        "last_phase": 3,
+        "hours": [
+          {
+            "role": "Diseño UX/UI",
+            "hours": 16
+          },
+          {
+            "role": "Backend",
+            "hours": 35
+          },
+          {
+            "role": "Frontend",
+            "hours": 29
+          }
+        ]
+      },
+      {
+        "name": "Encuestas a empleados (S): Seguimiento a los 30, 60 y 90 días con una encuesta corta a las personas nuevas",
+        "first_phase": 3,
+        "last_phase": 4,
+        "hours": [
+          {
+            "role": "Backend",
+            "hours": 20
+          },
+          {
+            "role": "Frontend",
+            "hours": 12
+          },
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "name": "Analítica de personas con historial (M): Análisis de rotación de las personas nuevas por cantera y por supervisor, cruzado con la encuesta de seguimiento",
+        "first_phase": 4,
+        "last_phase": 4,
+        "hours": [
+          {
+            "role": "Ingeniería de datos",
+            "hours": 32
+          },
+          {
+            "role": "Ciencia de datos",
+            "hours": 12
+          },
+          {
+            "role": "Backend",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "name": "Formación de usuarios y gestión del cambio (M): Piloto de la aplicación en dos canteras con acompañamiento de la implantación y gestión del cambio",
+        "first_phase": 4,
+        "last_phase": 4,
+        "hours": [
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 40
+          }
+        ]
+      },
+      {
+        "name": "Gestión, liderazgo técnico, QA y lanzamiento",
+        "first_phase": 1,
+        "last_phase": 4,
+        "hours": [
+          {
+            "role": "Gestión de proyecto",
+            "hours": 88
+          },
+          {
+            "role": "Liderazgo técnico",
+            "hours": 113
+          },
+          {
+            "role": "QA",
+            "hours": 93
+          },
+          {
+            "role": "DevOps",
+            "hours": 50
+          }
+        ]
+      }
+    ],
+    "expenses": [
+      {
+        "description": "Viajes a dos canteras para el descubrimiento y a las dos del piloto: 4 viajes de 150 millas a la tarifa del IRS",
+        "quantity": 600.0,
+        "unit": "millas",
+        "unit_cost_usd": 0.725
+      },
+      {
+        "description": "Entornos de desarrollo y pruebas en la nube",
+        "quantity": 4.5,
+        "unit": "meses",
+        "unit_cost_usd": 400.0
+      }
+    ],
+    "open_scope_questions": [
+      "¿Qué sistema de RR. HH. o nómina (HRIS) usan? Opciones: bambooHR; rippling; gusto; UKG; ADP; workday; SAP SuccessFactors; otro. Hasta confirmarlo, no se estima: lectura de empleados, cantera y supervisor desde el sistema de RR. HH. del cliente.",
+      "¿El asistente sobre los manuales debe responder sin conexión en las canteras? Opciones: sí, sin conexión, con los manuales guardados en la tablet; no, solo con conexión. Hasta confirmarlo, no se estima: asistente en la tablet que responde con los unos 40 manuales de seguridad y procedimientos, cita la fuente y deriva al supervisor si no hay respuesta en los documentos.",
+      "Formación de riesgos del lugar para contratistas que entran a las canteras: se mencionó como deseable, sin decidirlo."
+    ],
+    "internal_risks": [
+      "Los videos de la Parte 46 y los contenidos de seguridad del cliente no están decididos: si los produce la consultora o los aporta el cliente, cambian el calendario y el precio cerrado. Hay que cerrarlo en las primeras semanas.",
+      "El plazo de 17 semanas no deja holgura y dos requisitos sin acordar pueden crecer en el alcance; si el asistente de manuales entra, es el riesgo mayor del proyecto.",
+      "El asistente sobre los manuales de seguridad, si se pidiera, es un riesgo legal y de seguridad: una respuesta mala en una cantera tiene consecuencias graves. No debe prometerse sin revisar la fuente de cada respuesta y el mecanismo de derivación al supervisor.",
+      "La sincronización sin conexión de formación, firmas y certificados es lo más técnico del proyecto y solo se prueba de verdad en el piloto, con poca cobertura.",
+      "La traducción al español de los módulos, videos, cuestionarios y materiales no está presupuestada: hay que cuantificarla antes de cerrar el precio.",
+      "Las plataformas SaaS de cumplimiento MSHA y de formación existen. El desarrollo se justifica por la sincronización sin conexión y el flujo con la tablet del supervisor: conviene compararlo en el descubrimiento.",
+      "El lanzamiento debe ocurrir antes de la temporada de contratación de marzo a junio; un retraso del piloto deja a la siguiente temporada sin la herramienta."
+    ]
+  },
+  "calls": [
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 1656,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 8609,
+      "output_tokens": 11786,
+      "latency_ms": 50728,
+      "retries": 0,
+      "label": "Inventario",
+      "estimated_cost_usd": 0.006145
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 3487,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 18857,
+      "output_tokens": 7776,
+      "latency_ms": 34487,
+      "retries": 0,
+      "label": "Plan",
+      "estimated_cost_usd": 0.004425
+    }
+  ],
+  "inventory": {
+    "is_software_project": true,
+    "not_software_reason": "",
+    "product_types": [
+      "incorporacion",
+      "formacion",
+      "seguridad_salud",
+      "encuestas",
+      "asistente_rrhh",
+      "analitica_personas"
+    ],
+    "platform": "web",
+    "platform_reason": "La reunión pide una app para tablet pero no decide la tecnología y no pide nada que solo dé una app nativa; aplica la convención de plataforma: web instalable, que funciona sin conexión.",
+    "open_questions": [
+      {
+        "question": "¿Qué sistema de RR. HH. o nómina (HRIS) usan?",
+        "options": [
+          "BambooHR",
+          "Rippling",
+          "Gusto",
+          "UKG",
+          "ADP",
+          "Workday",
+          "SAP SuccessFactors",
+          "Otro"
+        ],
+        "evidence": "El HRIS, que tiene API"
+      },
+      {
+        "question": "¿El asistente sobre los manuales debe responder sin conexión en las canteras?",
+        "options": [
+          "Sí, sin conexión, con los manuales guardados en la tablet",
+          "No, solo con conexión"
+        ],
+        "evidence": "lo que hagamos tiene que funcionar sin conexión"
+      }
+    ],
+    "requirements": [
+      {
+        "description": "Módulos de formación de la Parte 46 de MSHA con videos cortos, cuestionarios y seguimiento de cada persona nueva",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "La persona nueva hace los módulos de la Parte 46 en inglés o en español, con videos cortos y cuestionarios",
+        "component": "lecciones_y_cuestionarios",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Varios módulos de formación obligatoria con cuestionarios y seguimiento de avance, con dos tipos de usuario (persona nueva y supervisor); no es solo una primera versión",
+        "custom_hours": []
+      },
+      {
+        "description": "Interfaz y contenidos en inglés y en español",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "La persona nueva hace los módulos de la Parte 46 en inglés o en español; un 40 % de la plantilla de cantera prefiere el español",
+        "component": "varios_idiomas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Dos idiomas para la interfaz y los módulos, sin variantes de contenido por idioma",
+        "custom_hours": []
+      },
+      {
+        "description": "Uso de la aplicación sin cobertura en las canteras, con sincronización de formación, firmas y certificados al recuperar la conexión",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "la cobertura es muy mala en varias, así que lo que hagamos tiene que funcionar sin conexión",
+        "component": "modo_sin_conexion",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Sincronización de registros de formación y firmas entre varias canteras con cobertura irregular, más que un guardado local simple",
+        "custom_hours": []
+      },
+      {
+        "description": "El supervisor marca en la tablet la formación previa a cada tarea de cada persona",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "el supervisor marca en la tablet la formación de cada tarea y firma ahí mismo",
+        "component": "a_medida",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "No hay componente de registro de formación por tarea; requiere un registro por tarea y persona con verificación antes de asignar el trabajo, con variantes por cantera",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 24
+          },
+          {
+            "role": "Frontend",
+            "hours": 20
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 8
+          },
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 6
+          }
+        ]
+      },
+      {
+        "description": "Generación y guardado automático del certificado 5000-23 con la firma del supervisor en pantalla",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "El certificado 5000-23 se genera solo y queda guardado",
+        "component": "documentos_y_firmas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Generar un formulario concreto de MSHA en PDF y firmarlo en pantalla, con guardado y trazabilidad para inspecciones; no es una primera versión simple",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 24
+          },
+          {
+            "role": "Frontend",
+            "hours": 12
+          },
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "description": "Aviso a cada persona y supervisor antes de que venza el reciclaje anual de formación",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Que avise antes de que venza el reciclaje anual de cada persona.",
+        "component": "notificaciones",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Recordatorios programados antes de un vencimiento, una sola regla",
+        "custom_hours": []
+      },
+      {
+        "description": "Panel por cantera para el gerente de EHS: quién está al día, quién tiene formación pendiente y qué vence este mes",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Y un panel para mí, por cantera: quién está al día, quién tiene formación pendiente y qué vence este mes.",
+        "component": "paneles_y_reportes",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Indicadores y filtros por cantera y por estado de formación, con vista para inspección; más que una primera versión",
+        "custom_hours": []
+      },
+      {
+        "description": "Roles diferenciados para persona nueva, supervisor, gerente de EHS y directora de RR. HH.",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "el supervisor marca en la tablet la formación de cada tarea y firma ahí mismo; Y un panel para mí, por cantera",
+        "component": "cuentas_y_roles",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Varios tipos de usuario con permisos distintos por cantera",
+        "custom_hours": []
+      },
+      {
+        "description": "Asistente en la tablet que responde con los unos 40 manuales de seguridad y procedimientos, cita la fuente y deriva al supervisor si no hay respuesta en los documentos",
+        "status": "acordado",
+        "depends_on": [
+          2
+        ],
+        "evidence": "Nos gustaría un asistente en la tablet que responda con nuestros manuales de seguridad y procedimientos. Son unos 40 documentos.",
+        "component": "asistente_sobre_documentos",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Respuestas a partir de unos 40 documentos con citas, regla de derivación y conjunto de preguntas de evaluación; más que una primera versión por el riesgo en seguridad",
+        "custom_hours": []
+      },
+      {
+        "description": "Seguimiento a los 30, 60 y 90 días con una encuesta corta a las personas nuevas",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "un seguimiento a los 30, 60 y 90 días con una encuesta corta",
+        "component": "encuestas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Una encuesta corta con tres envíos programados y resultados agregados; primera versión",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 20
+          },
+          {
+            "role": "Frontend",
+            "hours": 12
+          },
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "description": "Análisis de rotación de las personas nuevas por cantera y por supervisor, cruzado con la encuesta de seguimiento",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "cruzarlo con la rotación por cantera y por supervisor",
+        "component": "analitica_de_personas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Modelo con historial de altas y bajas por cantera y supervisor, cruzado con la encuesta; más que una primera versión",
+        "custom_hours": [
+          {
+            "role": "Ingeniería de datos",
+            "hours": 32
+          },
+          {
+            "role": "Ciencia de datos",
+            "hours": 12
+          },
+          {
+            "role": "Backend",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "description": "Lectura de empleados, cantera y supervisor desde el sistema de RR. HH. del cliente",
+        "status": "acordado",
+        "depends_on": [
+          1
+        ],
+        "evidence": "El HRIS, que tiene API",
+        "component": "integracion_hris",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Tamaño provisional: depende del proveedor del HRIS, que aún no se sabe; con API estándar y lectura de datos de empleados sería M",
+        "custom_hours": []
+      },
+      {
+        "description": "Piloto de la aplicación en dos canteras con acompañamiento de la implantación y gestión del cambio",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Podríamos empezar con un piloto en dos canteras.",
+        "component": "formacion_y_cambio",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Piloto en dos canteras con formación de supervisores y personas nuevas, en sedes distintas; las horas cubren las dos canteras",
+        "custom_hours": [
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 40
+          }
+        ]
+      },
+      {
+        "description": "Formación de riesgos del lugar para contratistas que entran a las canteras",
+        "status": "opcional",
+        "depends_on": [],
+        "evidence": "los contratistas que entran a las canteras necesitan la formación de riesgos del lugar. Si se puede incluir, mejor, pero no es lo principal.",
+        "component": "lecciones_y_cuestionarios",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Un módulo corto de riesgos del lugar con cuestionario; opcional, no se estima",
+        "custom_hours": []
+      }
+    ],
+    "deadline": {
+      "amount": 4,
+      "unit": "meses",
+      "evidence": "Nos gustaría tenerlo antes de la próxima temporada de contratación, en unos cuatro meses."
+    }
+  }
+}

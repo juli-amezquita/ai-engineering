@@ -1,0 +1,184 @@
+{
+  "etiqueta": "alcance-despues-canteras",
+  "config": {
+    "label": "alcance-despues-canteras",
+    "kind": "inventario",
+    "transcription": "transcripciones/onboarding_seguridad_canteras.txt",
+    "transcription_fingerprint": "402c1ff99f4f",
+    "scope_changes_fingerprint": null,
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "system_prompt_fingerprint": "440c94a33285",
+    "git_commit": "6b97d10 con cambios sin commit en app/",
+    "runs": 10,
+    "started_at": "2026-12-02T19:46:37"
+  },
+  "llamadas": 10,
+  "validas": 10,
+  "fallidas": [],
+  "cifras": {
+    "Horas base": {
+      "media": 1603.4,
+      "mediana": 1722.5,
+      "minimo": 1254,
+      "maximo": 1824,
+      "desviacion_estandar": 212.68610151530302,
+      "amplitud": 0.4545454545454546,
+      "cv": 0.13264693870232194
+    },
+    "Horas del catálogo": {
+      "media": 770.8,
+      "mediana": 888.0,
+      "minimo": 488,
+      "maximo": 888,
+      "desviacion_estandar": 162.44848756178405,
+      "amplitud": 0.819672131147541,
+      "cv": 0.21075309751139604
+    },
+    "Horas a revisar (del modelo)": {
+      "media": 98.0,
+      "mediana": 97.5,
+      "minimo": 60,
+      "maximo": 144,
+      "desviacion_estandar": 26.038433132583073,
+      "amplitud": 1.4,
+      "cv": 0.2656982972712558
+    },
+    "Requisitos estimados": {
+      "media": 9.1,
+      "mediana": 9.0,
+      "minimo": 8,
+      "maximo": 10,
+      "desviacion_estandar": 0.5676462121975467,
+      "amplitud": 0.25,
+      "cv": 0.06237870463709305
+    },
+    "Requisitos por confirmar": {
+      "media": 3.7,
+      "mediana": 4.0,
+      "minimo": 3,
+      "maximo": 5,
+      "desviacion_estandar": 0.6749485577105528,
+      "amplitud": 0.6666666666666667,
+      "cv": 0.1824185291109602
+    },
+    "Preguntas por confirmar": {
+      "media": 2.1,
+      "mediana": 2.0,
+      "minimo": 1,
+      "maximo": 3,
+      "desviacion_estandar": 0.8755950357709131,
+      "amplitud": 2.0,
+      "cv": 0.41695001703376816
+    },
+    "Preguntas con una opción supuesta": {
+      "media": 0.0,
+      "mediana": 0.0,
+      "minimo": 0,
+      "maximo": 0,
+      "desviacion_estandar": 0.0,
+      "amplitud": null,
+      "cv": null
+    },
+    "Acordados que dependen de una pregunta": {
+      "media": 1.1,
+      "mediana": 1.0,
+      "minimo": 0,
+      "maximo": 2,
+      "desviacion_estandar": 0.5676462121975467,
+      "amplitud": null,
+      "cv": 0.5160420110886789
+    },
+    "Estimados con una frase dudosa": {
+      "media": 0.1,
+      "mediana": 0.0,
+      "minimo": 0,
+      "maximo": 1,
+      "desviacion_estandar": 0.31622776601683794,
+      "amplitud": null,
+      "cv": 3.162277660168379
+    }
+  },
+  "plataformas": {
+    "web": 10
+  },
+  "componentes": {
+    "cuentas_y_roles": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 8,
+        "S": 2
+      }
+    },
+    "notificaciones": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "varios_idiomas": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 10
+      }
+    },
+    "modo_sin_conexion": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 10
+      }
+    },
+    "lecciones_y_cuestionarios": {
+      "llamadas": 9,
+      "tamanos": {
+        "M": 9
+      }
+    },
+    "paneles_y_reportes": {
+      "llamadas": 10,
+      "tamanos": {
+        "M": 10
+      }
+    },
+    "analitica_de_personas": {
+      "llamadas": 2,
+      "tamanos": {
+        "M": 2
+      }
+    },
+    "encuestas": {
+      "llamadas": 10,
+      "tamanos": {
+        "S": 8,
+        "M": 2
+      }
+    },
+    "asistente_sobre_documentos": {
+      "llamadas": 8,
+      "tamanos": {
+        "M": 7,
+        "S": 1
+      }
+    },
+    "documentos_y_firmas": {
+      "llamadas": 9,
+      "tamanos": {
+        "M": 8,
+        "S": 1
+      }
+    },
+    "formacion_y_cambio": {
+      "llamadas": 1,
+      "tamanos": {
+        "M": 1
+      }
+    },
+    "a_medida": {
+      "llamadas": 2,
+      "tamanos": {
+        "M": 2
+      }
+    }
+  },
+  "costo_total_usd": 0.0474
+}

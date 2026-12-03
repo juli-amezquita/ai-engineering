@@ -1,0 +1,13 @@
+{
+  "label": "estimacion-sin-supuestos",
+  "pipeline": "inventario",
+  "transcription": "transcripciones/onboarding_seguridad_canteras.txt",
+  "transcription_fingerprint": "402c1ff99f4f",
+  "scope_changes_fingerprint": null,
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "system_prompt_fingerprint": "4e681d4b0232",
+  "git_commit": "6b97d10 con cambios sin commit en app/",
+  "runs": 10,
+  "started_at": "2026-12-02T19:51:45"
+}

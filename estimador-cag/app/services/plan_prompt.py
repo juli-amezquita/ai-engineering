@@ -3,7 +3,8 @@
 El system prompt tiene las instrucciones, las estimaciones de referencia en el mismo formato que la
 respuesta y las reglas. Es idéntico en cada llamada, así que va a la caché del proveedor. El
 mensaje del usuario lleva la transcripción y el inventario: las partidas de trabajo numeradas con
-sus horas, lo que no se acordó, lo que se excluyó y las decisiones abiertas.
+sus horas, lo que no se acordó, lo que se excluyó y las preguntas por confirmar, sin ninguna
+respuesta supuesta: el modelo no las resuelve ni nombra etapas por ellas.
 
 El modelo ve las horas de cada partida para dimensionar las etapas, pero no las puede cambiar: el
 esquema de la respuesta no tiene horas. Tampoco ve ninguna cifra de dinero.
@@ -12,11 +13,12 @@ esquema de la respuesta no tiene horas. Tampoco ve ninguna cifra de dinero.
 from app.context.catalog import PLATFORM_NAMES, PRODUCT_TYPES
 from app.context.cost_model import CONTINGENCY_RATE, HOURS_PER_WEEK
 from app.context.examples import ESTIMATION_EXAMPLES, ReferenceEstimation
-from app.schemas.inventory import ScopeInventory
+from app.schemas.inventory import Requirement, ScopeInventory
 from app.services.catalog_hours import OVERHEAD, InventoryHours
 from app.services.draft_assembly import work_items
 from app.services.formatting import number, pct
 from app.services.prompt_builder import END_DELIMITER, EXAMPLE_DELIMITER
+from app.services.scope_rules import pending, questions_of
 
 # Horas base que cabe en una semana de una persona, con los imprevistos incluidos.
 WEEKLY_BASE_HOURS = int(HOURS_PER_WEEK / (1 + CONTINGENCY_RATE))
@@ -101,7 +103,9 @@ que puede salir mal para la consultora.
 concreto, y habla de su problema, de la solución y de sus beneficios. Sin horas, costos ni \
 precios: las cifras las pone el sistema.
 - `phases` son las etapas del cronograma que verá el cliente, con lo que recibe al terminar \
-cada una."""
+cada una.
+- `client_questions` son los datos del cliente que te faltan, escritos como pregunta: el sistema \
+los presenta como puntos por confirmar. Lista vacía si no falta ninguno."""
 
 
 def build_rules() -> str:
@@ -110,13 +114,14 @@ def build_rules() -> str:
 # Alcance
 - El alcance es el del inventario. No añadas funcionalidades, entregables, integraciones ni \
 perfiles que no estén en sus partidas, y no quites ninguna partida.
-- Los requisitos sin acordar del inventario no se estiman: el sistema los presenta como puntos \
-por confirmar. No los incluyas en etapas, entregables, beneficios ni `out_of_scope`.
+- Los requisitos sin acordar y las preguntas por confirmar del inventario no se estiman: el \
+sistema los presenta como puntos por confirmar. No los resuelvas ni elijas una opción, y no los \
+nombres en etapas, entregables, beneficios, supuestos ni `out_of_scope`.
 - `out_of_scope` recoge lo que el inventario marca como excluido y las exclusiones habituales de \
 la consultora, como el soporte después del hipercuidado o el consumo de la nube y de las APIs \
 en producción.
-- `assumptions` recoge, entre otros supuestos, la opción que el inventario asume en cada \
-decisión abierta, para que el cliente la conozca.
+- `assumptions` recoge solo dos cosas: las condiciones fijas de la consultora, incluidas las \
+legales, y las condiciones que dijo el cliente en la reunión. Nada que la reunión no decidió.
 - `project_type` describe la plataforma del inventario.
 - Si el mensaje trae una sección <cambios_de_alcance>, la escribió la consultora y ya está \
 aplicada en el inventario: tenla en cuenta en los textos.
@@ -147,9 +152,9 @@ cifras que calcula el sistema, como las horas, la dedicación o la carga de cada
 digas si el cronograma cumple el plazo del cliente: lo comprueba el sistema.
 - Usa los datos del cliente tal como aparecen en la transcripción: cifras, porcentajes y \
 plazos, sin redondearlos ni reinterpretarlos.
-- Si a la transcripción le falta un dato que necesitas, haz un supuesto razonable y explícalo: \
-en `assumptions` si afecta al cliente, en `internal_risks` si solo afecta a la consultora. No \
-inventes datos del cliente.
+- Si a la transcripción le falta un dato que necesitas, no lo supongas ni lo inventes: si es \
+del cliente, escríbelo como pregunta en `client_questions`; si solo afecta a la consultora, \
+ponlo en `internal_risks`.
 - Describe al cliente por su sector, su tamaño y su ubicación, sin nombres de personas ni de \
 empresas."""
 
@@ -191,21 +196,28 @@ def format_inventory(inventory: ScopeInventory, hours: InventoryHours) -> str:
                 f"Además, el sistema reparte en todas las etapas «{line.name}»: "
                 f"{number(line.total)} h ({detail})."
             )
-    pending = [r for r in inventory.requirements if r.status in ("opcional", "condicionado")]
+    not_estimated = pending(inventory)
     excluded = [r for r in inventory.requirements if r.status == "excluido"]
-    if pending:
+    if not_estimated:
         lines += ["", "## Requisitos sin acordar: no se estiman"]
-        lines += [f"- {r.description} ({r.status})" for r in pending]
+        lines += [f"- {r.description} ({_pending_reason(r, inventory)})" for r in not_estimated]
     if excluded:
         lines += ["", "## Excluido en la reunión"]
         lines += [f"- {r.description}" for r in excluded]
-    if inventory.open_decisions:
-        lines += ["", "## Decisiones abiertas"]
+    if inventory.open_questions:
+        lines += ["", "## Preguntas por confirmar: no se resuelven"]
         lines += [
-            f"- {d.question} Opciones: {'; '.join(d.options)}. Se asume: {d.assumed}."
-            for d in inventory.open_decisions
+            f"{n}. {q.question} Opciones: {'; '.join(q.options)}."
+            for n, q in enumerate(inventory.open_questions, start=1)
         ]
     return "\n".join(lines)
+
+
+def _pending_reason(requirement: Requirement, inventory: ScopeInventory) -> str:
+    if questions_of(requirement, inventory):
+        numbers = [str(n) for n in dict.fromkeys(requirement.depends_on) if 1 <= n <= len(inventory.open_questions)]
+        return f"depende de la pregunta {', '.join(numbers)}"
+    return requirement.status
 
 
 def build_plan_message(

@@ -12,7 +12,7 @@ from app.schemas.draft import RoleHours
 from app.schemas.inventory import (
     Deadline,
     MissingHours,
-    OpenDecision,
+    OpenQuestion,
     Requirement,
     RequirementHours,
     ScopeInventory,
@@ -27,14 +27,16 @@ from app.services.inventory_service import (
     get_inventory_prompt,
 )
 from app.services.llm_service import EstimationError
+from app.services.scope_rules import CONVENTIONS
 
 from .conftest import model_response
 
 
-def requirement(component, size="S", status="acordado", quantity=1, custom=()):
+def requirement(component, size="S", status="acordado", quantity=1, custom=(), depends_on=()):
     return Requirement(
         description=f"Requisito de {component}",
         status=status,
+        depends_on=list(depends_on),
         evidence="frase de la reunión",
         component=component,
         size=size,
@@ -47,18 +49,22 @@ def requirement(component, size="S", status="acordado", quantity=1, custom=()):
 FOUR_MONTHS = Deadline(amount=4, unit="meses", evidence="en unos cuatro meses")
 
 
-def inventory(requirements, platform="web", deadline=FOUR_MONTHS):
+HRIS_QUESTION = OpenQuestion(
+    question="¿Qué datos del HRIS se pueden leer?",
+    options=["Solo los empleados", "También el historial de puestos"],
+    evidence="lo revisamos con el proveedor",
+)
+
+
+def inventory(requirements, platform="web", deadline=FOUR_MONTHS, questions=(HRIS_QUESTION,)):
     return ScopeInventory(
         is_software_project=True,
         not_software_reason="",
         product_types=["formacion"],
         platform=platform,
         platform_reason="la reunión no lo decidió",
+        open_questions=list(questions),
         requirements=requirements,
-        open_decisions=[
-            OpenDecision(question="¿App nativa o web?", options=["web", "movil"], assumed="web",
-                         evidence="una app para tablet")
-        ],
         deadline=deadline,
     )
 
@@ -170,6 +176,16 @@ def test_missing_hours_only_counts_agreed_requirements_without_catalog_hours():
     assert missing_hours(SAMPLE) == []
     zero = inventory([requirement("encuestas", custom=[("Full-stack", 0)])])
     assert missing_hours(zero) == [0]
+    # lo que depende de una pregunta por confirmar no se estima, así que tampoco necesita horas
+    assert missing_hours(inventory([requirement("encuestas", depends_on=[1])])) == []
+
+
+def test_what_depends_on_an_open_question_is_not_estimated():
+    dependent = inventory([*SAMPLE.requirements, requirement("integracion_hris", size="L", depends_on=[1])])
+    assert inventory_hours(dependent) == inventory_hours(SAMPLE)
+    # un número que no es de ninguna pregunta no cuenta: el requisito se estima
+    wrong = inventory([requirement("cuentas_y_roles", depends_on=[7])])
+    assert inventory_hours(wrong).hours_of(CATALOG) == 40
 
 
 def test_fill_hours_uses_the_list_numbers_and_ignores_the_rest():
@@ -218,6 +234,27 @@ def test_the_model_reads_the_deadline_and_python_converts_it(amount, unit, weeks
     assert Deadline(amount=amount, unit=unit, evidence="frase").weeks == weeks
     assert inventory([], deadline=Deadline(amount=amount, unit=unit, evidence="frase")).deadline_weeks == weeks
     assert inventory([], deadline=None).deadline_weeks is None
+
+
+def test_the_schema_has_no_room_for_an_assumed_answer():
+    schema = get_inventory_format()["schema"]
+    properties = list(schema["properties"])
+    assert properties.index("open_questions") < properties.index("requirements")
+    question = schema["properties"]["open_questions"]["items"]
+    if "$ref" in question:
+        question = schema["$defs"][question["$ref"].split("/")[-1]]
+    assert set(question["properties"]) == {"question", "options", "evidence"}
+    text = json.dumps(schema, ensure_ascii=False)
+    assert "assumed" not in text and "depends_on" in text
+
+
+def test_the_prompt_asks_for_questions_without_assuming_and_lists_the_conventions():
+    prompt = get_inventory_prompt()
+    assert "# Preguntas por confirmar" in prompt and "No elijas ninguna ni supongas la respuesta" in prompt
+    assert "asumes" not in prompt and "Decisiones abiertas" not in prompt
+    assert "# Convenciones de la consultora" in prompt
+    for convention in CONVENTIONS:
+        assert f"- {convention}" in prompt
 
 
 def test_deadline_is_required_but_can_be_null():

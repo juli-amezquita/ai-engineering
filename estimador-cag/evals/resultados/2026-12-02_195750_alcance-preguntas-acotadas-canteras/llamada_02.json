@@ -1,0 +1,269 @@
+{
+  "run": 2,
+  "ok": true,
+  "model": "claude-haiku-5-5",
+  "input_tokens": 1656,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 8609,
+  "output_tokens": 7610,
+  "latency_ms": 31570,
+  "estimated_cost_usd": 0.004057,
+  "calls": [
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 1656,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 8609,
+      "output_tokens": 7610,
+      "latency_ms": 31570,
+      "retries": 0,
+      "label": "Inventario",
+      "estimated_cost_usd": 0.004057
+    }
+  ],
+  "completed": [],
+  "inventory": {
+    "is_software_project": true,
+    "not_software_reason": "",
+    "product_types": [
+      "incorporacion",
+      "formacion",
+      "seguridad_salud",
+      "asistente_rrhh",
+      "encuestas",
+      "analitica_personas"
+    ],
+    "platform": "web",
+    "platform_reason": "Las tablets de las casetas se usan sin cobertura, y la reunion no pide nada que solo de una app nativa; aplica la convencion de web instalable, que funciona sin conexion. Frase: Lo que hagamos tiene que funcionar sin conexion.",
+    "open_questions": [
+      {
+        "question": "El despliegue inicial sera un piloto en dos canteras o empezara en las nueve canteras?",
+        "options": [
+          "Piloto en dos canteras y luego el resto",
+          "Las nueve canteras desde el inicio"
+        ],
+        "evidence": "Podriamos empezar con un piloto en dos canteras."
+      }
+    ],
+    "requirements": [
+      {
+        "description": "Cuentas con roles para la persona nueva, sus supervisores y el gerente de EHS, con acceso desde tablet",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Una app de incorporacion para tablet. La persona nueva hace los modulos de la Parte 46",
+        "component": "cuentas_y_roles",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Tres tipos de usuario con permisos distintos: persona nueva, supervisor y gerente de EHS, lo que corresponde a M",
+        "custom_hours": []
+      },
+      {
+        "description": "Modulos de formacion de la Parte 46 con videos cortos, cuestionarios y seguimiento por persona, incluido el marcado de formacion por tarea y el reciclaje anual de 8 horas",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "La persona nueva hace los modulos de la Parte 46 en ingles o en espanol, con videos cortos y cuestionarios",
+        "component": "lecciones_y_cuestionarios",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Flujo principal con variantes: formacion inicial de 24 horas, formacion por tarea y reciclaje anual, con seguimiento de cada persona, lo que corresponde a M",
+        "custom_hours": []
+      },
+      {
+        "description": "Interfaz y contenidos en ingles y espanol",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "hace los modulos de la Parte 46 en ingles o en espanol",
+        "component": "varios_idiomas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Dos idiomas en la interfaz y los modulos, sin mas variantes",
+        "custom_hours": []
+      },
+      {
+        "description": "Carga y reproduccion de videos cortos de formacion",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "con videos cortos y cuestionarios",
+        "component": "archivos",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Primera version: subir y mostrar videos cortos",
+        "custom_hours": []
+      },
+      {
+        "description": "La app funciona sin conexion en las canteras y sincroniza los datos al recuperar cobertura",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "lo que hagamos tiene que funcionar sin conexion",
+        "component": "modo_sin_conexion",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Flujo principal con sincronizacion de registros y firmas al recuperar cobertura, con variantes de datos, lo que corresponde a M",
+        "custom_hours": []
+      },
+      {
+        "description": "El supervisor firma en la tablet la formacion de cada tarea y el certificado 5000-23 se genera solo y queda guardado",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "el supervisor marca en la tablet la formacion de cada tarea y firma ahi mismo. El certificado 5000-23 se genera solo y queda guardado",
+        "component": "documentos_y_firmas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Generacion automatica de un PDF oficial y firma en pantalla con variantes por tarea, lo que corresponde a M",
+        "custom_hours": [
+          {
+            "role": "Full-stack",
+            "hours": 40
+          },
+          {
+            "role": "Backend",
+            "hours": 20
+          },
+          {
+            "role": "Frontend",
+            "hours": 16
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 8
+          },
+          {
+            "role": "QA",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "description": "Avisos antes de que venza el reciclaje anual de cada persona",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Que avise antes de que venza el reciclaje anual de cada persona",
+        "component": "notificaciones",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Un recordatorio programado por vencimiento, sin mas variantes",
+        "custom_hours": []
+      },
+      {
+        "description": "Panel para el gerente de EHS por cantera con personas al dia, formacion pendiente y vencimientos del mes",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "Un panel para mi, por cantera: quien esta al dia, quien tiene formacion pendiente y que vence este mes",
+        "component": "paneles_y_reportes",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Indicadores y filtros por cantera, lo que corresponde a M",
+        "custom_hours": []
+      },
+      {
+        "description": "Asistente en la tablet que responde solo con los manuales de seguridad y procedimientos, citando la fuente y derivando al supervisor cuando no hay respuesta",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "un asistente en la tablet que responda con nuestros manuales de seguridad y procedimientos. Son unos 40 documentos",
+        "component": "asistente_sobre_documentos",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Respuestas sobre unos 40 documentos propios con cita de fuente, derivacion al supervisor y conjunto de preguntas de evaluacion, lo que corresponde a M",
+        "custom_hours": []
+      },
+      {
+        "description": "Encuesta corta de seguimiento a los 30, 60 y 90 dias de la incorporacion, con resultados agregados",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "un seguimiento a los 30, 60 y 90 dias con una encuesta corta",
+        "component": "encuestas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Primera version: una encuesta corta con tres envios programados y resultados agregados",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 16
+          },
+          {
+            "role": "Frontend",
+            "hours": 12
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 4
+          },
+          {
+            "role": "QA",
+            "hours": 6
+          }
+        ]
+      },
+      {
+        "description": "Modelo de datos con la historia de cada persona para calcular la rotacion por cantera y por supervisor",
+        "status": "acordado",
+        "depends_on": [],
+        "evidence": "cruzarlo con la rotacion por cantera y por supervisor",
+        "component": "analitica_de_personas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Historia de cada persona con cruce de rotacion por cantera y por supervisor, con variantes de cruce, lo que corresponde a M",
+        "custom_hours": [
+          {
+            "role": "Ingeniería de datos",
+            "hours": 40
+          },
+          {
+            "role": "Ciencia de datos",
+            "hours": 16
+          },
+          {
+            "role": "Backend",
+            "hours": 12
+          },
+          {
+            "role": "Frontend",
+            "hours": 12
+          },
+          {
+            "role": "QA",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "description": "Piloto de la formacion y el cambio en dos canteras, con preparacion del despliegue, si el piloto se confirma",
+        "status": "condicionado",
+        "depends_on": [
+          1
+        ],
+        "evidence": "Podriamos empezar con un piloto en dos canteras",
+        "component": "formacion_y_cambio",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Primera version: acompanar un piloto en dos canteras y preparar el despliegue",
+        "custom_hours": [
+          {
+            "role": "Consultoría de RR. HH.",
+            "hours": 40
+          },
+          {
+            "role": "Gestión de proyecto",
+            "hours": 8
+          }
+        ]
+      },
+      {
+        "description": "Formacion de riesgos del lugar para contratistas que entran a las canteras",
+        "status": "opcional",
+        "depends_on": [],
+        "evidence": "los contratistas que entran a las canteras necesitan la formacion de riesgos del lugar. Si se puede incluir, mejor",
+        "component": "lecciones_y_cuestionarios",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Modulo de formacion corto para contratistas, deseable pero no decidido",
+        "custom_hours": []
+      }
+    ],
+    "deadline": {
+      "amount": 4,
+      "unit": "meses",
+      "evidence": "Nos gustaria tenerlo antes de la proxima temporada de contratacion, en unos cuatro meses."
+    }
+  }
+}

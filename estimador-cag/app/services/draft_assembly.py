@@ -10,12 +10,7 @@ from app.schemas.inventory import ScopeInventory
 from app.schemas.plan import PlanDraft
 from app.services.catalog_hours import OVERHEAD, HoursLine, InventoryHours
 from app.services.planning import InvalidDraftError
-
-# Cómo se presenta al cliente cada requisito que la reunión no dio por acordado.
-PENDING = {
-    "opcional": "se mencionó como deseable, sin decidirlo",
-    "condicionado": "depende de algo que la reunión no decidió",
-}
+from app.services.scope_rules import pending_points
 
 
 def work_items(hours: InventoryHours) -> list[HoursLine]:
@@ -24,13 +19,10 @@ def work_items(hours: InventoryHours) -> list[HoursLine]:
     return [line for line in hours.lines if line.kind != OVERHEAD and line.total > 0]
 
 
-def open_questions(inventory: ScopeInventory) -> list[str]:
-    """Los requisitos opcionales o condicionados: no se estiman, los decide la consultora."""
-    return [
-        f"{requirement.description.rstrip('. ')}: {PENDING[requirement.status]}."
-        for requirement in inventory.requirements
-        if requirement.status in PENDING
-    ]
+def open_questions(inventory: ScopeInventory, plan: PlanDraft) -> list[str]:
+    """Lo que no se estima y decide la consultora con el cliente: las preguntas del inventario, lo
+    que depende de ellas, los requisitos sin acordar y los datos que le faltaron al plan."""
+    return [*pending_points(inventory), *(question.strip() for question in plan.client_questions if question.strip())]
 
 
 def _task(line: HoursLine, first_phase: int, last_phase: int) -> Task:
@@ -73,6 +65,6 @@ def assemble_draft(inventory: ScopeInventory, hours: InventoryHours, plan: PlanD
         phases=plan.phases,
         tasks=tasks,
         expenses=plan.expenses,
-        open_scope_questions=open_questions(inventory),
+        open_scope_questions=open_questions(inventory, plan),
         internal_risks=plan.internal_risks,
     )

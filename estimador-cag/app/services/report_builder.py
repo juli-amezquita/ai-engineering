@@ -43,6 +43,7 @@ from app.services.catalog_hours import REVIEW, InventoryHours
 from app.services.formatting import hours, number, pct, rate, usd
 from app.services.planning import ProjectPlan
 from app.services.pricing import INFO, OK, WARNING, ProjectPricing
+from app.services.scope_rules import CONVENTIONS, doubtful
 
 STATUS_ICON = {OK: "✅", WARNING: "⚠️", INFO: "ℹ️"}
 CRITICAL_DEDICATION = 0.90
@@ -130,6 +131,17 @@ def _size_reference() -> list[str]:
     return [*lines, ""]
 
 
+def _quote(text: str) -> str:
+    """Una frase de la reunión, sin las comillas ni el punto que traiga."""
+    return text.strip(' .«»"')
+
+
+def _conventions() -> list[str]:
+    """Las convenciones de la consultora, las mismas que lee el modelo en el prompt del inventario."""
+    lines = ["**Convenciones de la consultora.** Se aplican cuando la reunión no decide y no son preguntas para el cliente:", ""]
+    return [*lines, *(f"- {convention}" for convention in CONVENTIONS), ""]
+
+
 def _hours_origin(inventory: ScopeInventory, breakdown: InventoryHours) -> list[str]:
     """De dónde sale cada hora: el catálogo o, si no tiene referencia, el modelo."""
     w = [
@@ -143,6 +155,7 @@ def _hours_origin(inventory: ScopeInventory, breakdown: InventoryHours) -> list[
     w += [f"| {line.name} | {line.kind} | {number(line.total)} | {line.basis} |" for line in breakdown.lines]
     w += [f"| **Total, sin imprevistos** | | **{number(breakdown.base_hours)}** | |", ""]
     w += _size_reference()
+    w += _conventions()
     review = [line for line in breakdown.lines if line.kind == REVIEW]
     if review:
         w += ["**Horas que puso el modelo.** Revísalas antes de enviar la propuesta:", ""]
@@ -151,11 +164,15 @@ def _hours_origin(inventory: ScopeInventory, breakdown: InventoryHours) -> list[
             for line in review
         ]
         w.append("")
-    if inventory.open_decisions:
-        w += ["**Decisiones abiertas, estimadas con un supuesto:**", ""]
+    marked = doubtful(inventory)
+    if marked:
         w += [
-            f"- {decision.question} Se asume: {decision.assumed}. Opciones: {'; '.join(decision.options)}."
-            for decision in inventory.open_decisions
+            "**Requisitos estimados con una frase dudosa.** Revisa con la reunión que de verdad se hayan acordado:",
+            "",
+        ]
+        w += [
+            f"- ⚠️ {requirement.description.rstrip('. ')}: «{_quote(requirement.evidence)}» ({phrase})."
+            for requirement, phrase in marked
         ]
         w.append("")
     excluded = [requirement for requirement in inventory.requirements if requirement.status == "excluido"]
@@ -296,13 +313,14 @@ def build_internal_report(
         add("")
     if draft.open_scope_questions:
         add(
-            "**Puntos que la reunión dejó sin decidir.** No están estimados ni incluidos en la "
-            "propuesta: decídelos y vuelve a estimar indicando los cambios de alcance."
+            "**Puntos por confirmar.** Quedaron sin decidir en la reunión o faltan datos para "
+            "cerrarlos. Lo que depende de ellos no está estimado: confírmalos con el cliente y vuelve "
+            "a estimar indicando los cambios de alcance."
         )
         add("")
         w.extend(f"- {question}" for question in draft.open_scope_questions)
     else:
-        add("La reunión no dejó puntos de alcance sin decidir.")
+        add("La reunión no dejó puntos por confirmar.")
     add("")
     if inventory is not None and breakdown is not None:
         w.extend(_hours_origin(inventory, breakdown))
@@ -708,9 +726,9 @@ def build_client_proposal(pricing: ProjectPricing) -> str:
         add(f"## {section}. Puntos por confirmar")
         add("")
         add(
-            "Estos puntos se mencionaron en la reunión, pero no quedaron decididos. No están "
-            "incluidos en esta propuesta: si se incluyen, se actualizan el alcance, el cronograma y "
-            "la inversión."
+            "Estos puntos quedaron sin decidir en la reunión o faltan datos para cerrarlos. Lo que "
+            "depende de ellos no está incluido en esta propuesta: cuando se confirmen, se actualizan "
+            "el alcance, el cronograma y la inversión."
         )
         add("")
         w.extend(f"- {question}" for question in draft.open_scope_questions)

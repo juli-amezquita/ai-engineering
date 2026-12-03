@@ -14,7 +14,11 @@ datos públicos que usa el estimador:
   medida llevan horas propias, que son las de la versión anterior de la referencia sin la
   gestión, el liderazgo técnico ni el DevOps, que ya cubren el 35 % transversal y la configuración;
 - el plan: las etapas, en qué etapas va cada partida, los textos de la propuesta, los gastos
-  reembolsables y los riesgos internos. Las semanas de cada etapa son las más cortas en las que
+  reembolsables y los riesgos internos.
+
+Siguen las mismas reglas de alcance que una estimación real (app/services/scope_rules.py): lo que la
+reunión dejó sin responder es una pregunta por confirmar, sin ninguna opción supuesta, y los
+supuestos de la propuesta son solo condiciones fijas de la consultora o dichas por el cliente. Las semanas de cada etapa son las más cortas en las que
   nadie pasa de 40 horas por semana; las de la referencia 1 coinciden con la duración de un
   proyecto típico de QSM, y las otras dos quedan por encima porque una sola persona hace todo el
   trabajo de móvil o de backend.
@@ -37,7 +41,7 @@ from app.schemas.draft import (
     RoleHours,
     ValueProposition,
 )
-from app.schemas.inventory import OpenDecision, Requirement, ScopeInventory
+from app.schemas.inventory import OpenQuestion, Requirement, ScopeInventory
 from app.schemas.plan import PlanDraft, WorkAssignment
 from app.services.catalog_hours import InventoryHours, inventory_hours
 from app.services.draft_assembly import assemble_draft
@@ -62,11 +66,13 @@ def _requirement(
     quantity: int = 1,
     status: str = "acordado",
     hours: dict[str, int] | None = None,
+    depends_on: list[int] | None = None,
 ) -> Requirement:
     """Un requisito del inventario. `hours` solo en los componentes sin horas y en los a medida."""
     return Requirement(
         description=description,
         status=status,
+        depends_on=depends_on or [],
         evidence=evidence,
         component=component,
         size=size,
@@ -81,7 +87,7 @@ def _inventory(
     platform: str,
     platform_reason: str,
     requirements: list[Requirement],
-    open_decisions: list[OpenDecision],
+    open_questions: list[OpenQuestion],
 ) -> ScopeInventory:
     return ScopeInventory(
         is_software_project=True,
@@ -89,8 +95,8 @@ def _inventory(
         product_types=product_types,
         platform=platform,
         platform_reason=platform_reason,
+        open_questions=open_questions,
         requirements=requirements,
-        open_decisions=open_decisions,
         deadline=None,
     )
 
@@ -117,12 +123,12 @@ SKILLS_INVENTORY = _inventory(
             "cuentas_y_roles", "que cada empleado pueda revisar y corregir", "Tres roles fijos, sin administración avanzada",
         ),
         _requirement(
-            "Leer los empleados del HRIS", "integracion_hris", "su HRIS tiene API",
+            "Leer los empleados del HRIS", "integracion_hris", "su HRIS",
             "S: API sencilla y solo lectura de empleados",
         ),
         _requirement(
             "Leer los cursos y certificaciones del sistema de formación y las órdenes de trabajo del sistema de mantenimiento",
-            "integracion_servicio_externo", "el sistema de formación, las órdenes de trabajo de mantenimiento",
+            "integracion_servicio_externo", "su sistema de formación y el de mantenimiento tienen API",
             "Una unidad por sistema; el tamaño no cambia las horas", quantity=2,
         ),
         _requirement(
@@ -177,14 +183,7 @@ SKILLS_INVENTORY = _inventory(
             "El tamaño no cambia las horas",
         ),
     ],
-    [
-        OpenDecision(
-            question="¿El sistema de formación tiene API o solo exporta ficheros?",
-            options=["Tiene API", "Solo exporta ficheros"],
-            assumed="Tiene API, como el HRIS",
-            evidence="su HRIS tiene API",
-        ),
-    ],
+    [],
 )
 
 # Partidas de la referencia 2: descubrimiento, configuración, diseño y los 12 requisitos acordados.
@@ -255,10 +254,9 @@ LISTENING_INVENTORY = _inventory(
         ),
     ],
     [
-        OpenDecision(
-            question="¿La app se acuerda con los Teamsters antes del piloto?",
-            options=["Sí, antes del piloto", "Después del piloto"],
-            assumed="Sí, antes del piloto",
+        OpenQuestion(
+            question="¿La app se acuerda con los Teamsters antes del piloto o después?",
+            options=["Antes del piloto", "Después del piloto"],
             evidence="Los conductores están representados por los Teamsters",
         ),
     ],
@@ -335,14 +333,7 @@ PAY_EQUITY_INVENTORY = _inventory(
             "preparar la carta de ajuste salarial de cada persona", "Una carta por persona", status="condicionado",
         ),
     ],
-    [
-        OpenDecision(
-            question="¿Qué puestos hacen un trabajo sustancialmente similar?",
-            options=["Los define la asesoría legal del cliente", "Los propone la consultora y los valida la asesoría legal"],
-            assumed="Los propone la consultora y los valida la asesoría legal",
-            evidence="trabajo sustancialmente similar",
-        ),
-    ],
+    [],
 )
 
 
@@ -378,7 +369,8 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
             "persona a partir de su formación, sus certificaciones y su historial de trabajo, que "
             "cada empleado pueda revisar y corregir, y un buscador de candidatos internos para un "
             "puesto. Dirección quiere además ver qué habilidades faltan por planta para orientar la "
-            "formación. Usan Microsoft 365 y su HRIS tiene API."
+            "formación. Usan Microsoft 365, y su HRIS, su sistema de formación y el de "
+            "mantenimiento tienen API."
         ),
         inventory=SKILLS_INVENTORY,
         plan=PlanDraft(
@@ -429,7 +421,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                     "La formación de seguridad que MSHA exige a los visitantes de la cantera, que imparte el cliente.",
                 ],
                 assumptions=[
-                    "El HRIS y el sistema de formación exponen una API. Si solo exportan ficheros, se revisan el alcance y la inversión.",
+                    "Las integraciones usan las API del HRIS, del sistema de formación y del de mantenimiento, que según el cliente existen. Si alguno solo exporta ficheros, se revisan el alcance y la inversión.",
                     "Los perfiles de habilidades son información personal protegida por la CCPA/CPRA, que en California también cubre a los empleados: cada persona ve y corrige el suyo, y RR. HH. solo ve agregados por planta salvo consentimiento.",
                     "La formación de seguridad MSHA (Parte 46, que cubre el cemento y los áridos) incluye un reciclaje anual: la plataforma muestra su vigencia, pero la fuente oficial sigue siendo el sistema de formación.",
                     "Si las plantas están sindicadas, las vacantes y las promociones siguen el convenio colectivo: el buscador sugiere candidatos y orienta la formación, pero no sustituye ese proceso.",
@@ -467,6 +459,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                 _expense("API de modelos de lenguaje y embeddings durante el desarrollo y la evaluación", 1, "global", 400),
                 _expense("Entornos de desarrollo y pruebas en la nube", 4.5, "meses", 400),
             ],
+            client_questions=[],
             internal_risks=[
                 "Muchos operadores no tienen un CV actualizado: la fuente principal son los registros de formación y las órdenes de trabajo. Si la extracción no llega a la calidad esperada en el piloto con 50 perfiles, hay que dedicar más horas de IA/ML antes de procesar toda la plantilla.",
                 "Si el HRIS y el sistema de formación solo exportan ficheros, hacen falta unas 40 horas más de backend.",
@@ -545,7 +538,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                     "Las encuestas se responden durante el turno y nunca en las pausas de comida o descanso, que en California deben quedar libres de toda tarea. Los conductores solo responden con el camión detenido, porque la ley prohíbe usar el móvil en la mano al conducir.",
                     "Las respuestas sobre bienestar y fatiga pueden ser información personal sensible según la CPRA: se usan solo de forma agregada y se declaran en el aviso de privacidad para empleados.",
                     "El canal anónimo no sustituye los procedimientos formales ante Cal/OSHA o MSHA, y el cliente define quién atiende los avisos y en qué plazo.",
-                    "La app afecta a las condiciones de trabajo de conductores representados por los Teamsters: conviene acordarla con el sindicato antes del piloto, y el calendario puede ajustarse.",
+                    "Los conductores están representados por los Teamsters, y la app cambia sus condiciones de trabajo.",
                     "Los SMS a números de EE. UU. exigen registrar la marca y la campaña (10DLC), lo que lleva unas semanas.",
                 ],
             ),
@@ -583,6 +576,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                 _expense("Dispositivos de prueba: dos Android de gama baja y uno resistente", 3, "dispositivos", 300),
                 _expense("Entornos de desarrollo y pruebas en la nube", 5.5, "meses", 400),
             ],
+            client_questions=[],
             internal_risks=[
                 "Si la empresa no acuerda la app con los Teamsters antes del piloto, el calendario se alarga y el precio cerrado no cubre las semanas de más.",
                 "La revisión en las tiendas de apps puede rechazar la primera versión y retrasar el piloto.",
@@ -663,7 +657,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                     "El soporte después del primer cierre mensual, que se presupuesta aparte.",
                 ],
                 assumptions=[
-                    "Qué puestos hacen un trabajo sustancialmente similar lo decide el cliente con su asesoría legal: el proyecto lo implementa, no lo decide. El análisis se hace bajo la dirección de esa asesoría, para proteger la confidencialidad entre abogado y cliente.",
+                    "Qué puestos hacen un trabajo sustancialmente similar lo decide el cliente con su asesoría legal, a partir de una propuesta de la consultora: el proyecto lo implementa, no lo decide. El análisis se hace bajo la dirección de esa asesoría, para proteger la confidencialidad entre abogado y cliente.",
                     "Se trabaja con un máximo de tres años de histórico de nómina.",
                     "Desde 2016 (ley AB 219), los conductores que entregan hormigón en obra pública cobran salario prevaleciente según la ubicación de la planta: se separa del salario base para no confundirlo con una brecha.",
                     "Hay pocas mujeres en planta, cantera y transporte, así que muchas categorías tienen grupos pequeños: los resultados se muestran con un tamaño mínimo de grupo y se interpretan con cautela.",
@@ -696,6 +690,7 @@ ESTIMATION_EXAMPLES: tuple[ReferenceEstimation, ...] = (
                 _expense("Viajes a las oficinas centrales: 2 viajes de 100 millas a la tarifa del IRS", 200, "millas", IRS_MILEAGE_RATE_USD),
                 _expense("Entorno de datos de desarrollo y pruebas en la nube", 5.5, "meses", 500),
             ],
+            client_questions=[],
             internal_risks=[
                 "Los dos sistemas de nómina usan códigos de concepto distintos: con más de tres años de histórico la limpieza crece, y el precio cerrado no la cubre.",
                 "En los puestos con convenio, el salario base lo fija la escala por categoría y antigüedad, así que las brechas suelen aparecer en el reparto de horas extra y en los puestos fuera de convenio. Si el modelo no los analiza por separado, el resultado pierde credibilidad ante la asesoría legal.",

@@ -6,6 +6,10 @@ lo cubre, con su tamaño. Las horas no las pone el modelo: las calcula Python co
 o el requisito no encaja en ninguno, y esas horas se marcan para que una persona las revise.
 También lee el plazo que pidió el cliente, con la cantidad y la unidad que dijo: pasarlo a
 semanas es aritmética, y la hace Python.
+
+Lo que la reunión deja sin responder va en las preguntas por confirmar, sin ninguna opción supuesta:
+el esquema no tiene dónde escribir una suposición. Cada requisito dice de qué preguntas depende, y
+Python no estima lo que depende de una (app/services/scope_rules.py).
 """
 
 from typing import Literal
@@ -31,6 +35,12 @@ class Requirement(BaseModel):
             "condicionado: depende de algo que no se decidió; excluido: la reunión lo dejó fuera"
         )
     )
+    depends_on: list[int] = Field(
+        description=(
+            "Números de las preguntas por confirmar de las que depende (1 = la primera de "
+            "open_questions); lista vacía si no depende de ninguna. Lo que depende de una pregunta no se estima"
+        )
+    )
     evidence: str = Field(description="Frase literal y breve de la transcripción que lo respalda")
     component: ComponentId = Field(
         description=f"El componente del catálogo que lo cubre, o '{CUSTOM}' si no encaja en ninguno"
@@ -49,11 +59,12 @@ class Requirement(BaseModel):
     )
 
 
-class OpenDecision(BaseModel):
-    question: str = Field(description="La decisión que la reunión dejó abierta")
-    options: list[str] = Field(description="Las opciones posibles")
-    assumed: str = Field(description="La opción que se asume en el inventario mientras no se decida")
-    evidence: str = Field(description="Frase literal y breve de la transcripción que la origina")
+class OpenQuestion(BaseModel):
+    """Lo que la reunión dejó sin responder y cambia cómo se construye algo o cuánto trabajo lleva."""
+
+    question: str = Field(description="La pregunta, tal como habría que hacérsela al cliente")
+    options: list[str] = Field(description="Las respuestas posibles, sin elegir ninguna")
+    evidence: str = Field(description="Frase literal y breve de la transcripción que deja abierta la pregunta")
 
 
 class Deadline(BaseModel):
@@ -97,10 +108,13 @@ class ScopeInventory(BaseModel):
         description="La plataforma del producto, según las reglas de plataforma"
     )
     platform_reason: str = Field(description="Por qué esa plataforma, con la frase que la respalda")
-    requirements: list[Requirement] = Field(description="Todos los requisitos, en cualquier estado")
-    open_decisions: list[OpenDecision] = Field(
-        description="Decisiones técnicas o de alcance que la reunión dejó abiertas; lista vacía si no hay"
+    open_questions: list[OpenQuestion] = Field(
+        description=(
+            "Preguntas que la reunión dejó sin responder, según las reglas de preguntas, antes que los "
+            "requisitos; lista vacía si no hay"
+        )
     )
+    requirements: list[Requirement] = Field(description="Todos los requisitos, en cualquier estado")
     deadline: Deadline | None = Field(
         description="El plazo que pidió el cliente para tener el producto, según las reglas de plazo; null si no fija ninguno"
     )

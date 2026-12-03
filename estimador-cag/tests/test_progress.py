@@ -93,8 +93,13 @@ def test_the_inventory_summary():
         requirement("encuestas", status="condicionado"),
         requirement("paneles_y_reportes", status="excluido"),
     ])
-    assert inventory_summary(sample) == "5 requisitos: 2 acordados, 2 por confirmar y 1 excluido"
-    assert inventory_summary(inventory([requirement("cuentas_y_roles")])) == "1 requisito: 1 acordado"
+    assert inventory_summary(sample) == (
+        "5 requisitos: 2 se estiman, 2 por confirmar y 1 excluido; 1 pregunta abierta"
+    )
+    assert inventory_summary(inventory([requirement("cuentas_y_roles")], questions=())) == "1 requisito: 1 se estima"
+    # lo acordado que depende de una pregunta no se estima
+    dependent = inventory([requirement("cuentas_y_roles"), requirement("encuestas", depends_on=[1])])
+    assert inventory_summary(dependent) == "2 requisitos: 1 se estima y 1 por confirmar; 1 pregunta abierta"
 
 
 def test_the_estimate_reports_each_step_in_order(fake_anthropic):

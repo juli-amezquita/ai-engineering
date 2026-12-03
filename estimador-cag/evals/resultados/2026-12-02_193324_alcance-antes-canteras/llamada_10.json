@@ -1,0 +1,288 @@
+{
+  "run": 10,
+  "ok": true,
+  "model": "claude-haiku-5-5",
+  "input_tokens": 3477,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 9444,
+  "output_tokens": 8357,
+  "latency_ms": 35669,
+  "estimated_cost_usd": 0.00462,
+  "calls": [
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 1656,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 7938,
+      "output_tokens": 8015,
+      "latency_ms": 33117,
+      "retries": 0,
+      "label": "Inventario",
+      "estimated_cost_usd": 0.004252
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 1821,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 1506,
+      "output_tokens": 342,
+      "latency_ms": 2552,
+      "retries": 0,
+      "label": "Horas que faltaban",
+      "estimated_cost_usd": 0.000368
+    }
+  ],
+  "completed": [
+    "Encuesta corta de seguimiento a los 30, 60 y 90 días"
+  ],
+  "inventory": {
+    "is_software_project": true,
+    "not_software_reason": "",
+    "product_types": [
+      "incorporacion",
+      "formacion",
+      "seguridad_salud",
+      "asistente_rrhh",
+      "encuestas",
+      "analitica_personas"
+    ],
+    "platform": "web",
+    "platform_reason": "La reunión no decide la tecnología y pide una app para tablet que funcione sin conexión; una web instalable cubre ese caso y no se pide ningún recurso exclusivo del dispositivo.",
+    "requirements": [
+      {
+        "description": "Accesos por rol para la persona nueva, supervisores, EHS y RR. HH., con visibilidad por cantera",
+        "status": "acordado",
+        "evidence": "Un panel para mí, por cantera",
+        "component": "cuentas_y_roles",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Primera versión con cuatro roles y permisos por cantera; no hay SSO pedido.",
+        "custom_hours": []
+      },
+      {
+        "description": "Módulos de la Parte 46 de MSHA (24 h, 8 h antes de empezar, formación por tarea y reciclaje anual de 8 h) con videos cortos, cuestionarios y seguimiento por persona",
+        "status": "acordado",
+        "evidence": "La persona nueva hace los módulos de la Parte 46 en inglés o en español, con videos cortos y cuestionarios",
+        "component": "lecciones_y_cuestionarios",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Varios módulos con variantes por tipo de tarea y seguimiento del avance de cada persona.",
+        "custom_hours": []
+      },
+      {
+        "description": "Interfaz y módulos en inglés y español",
+        "status": "acordado",
+        "evidence": "un 40 % de la plantilla de cantera prefiere el español",
+        "component": "varios_idiomas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Dos idiomas en la interfaz y el contenido.",
+        "custom_hours": []
+      },
+      {
+        "description": "Uso de la app sin cobertura en las tablets de las casetas y sincronización al recuperarla",
+        "status": "acordado",
+        "evidence": "lo que hagamos tiene que funcionar sin conexión",
+        "component": "modo_sin_conexion",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Varias canteras con cobertura muy mala; hay que sincronizar formación y firmas sin pérdidas.",
+        "custom_hours": []
+      },
+      {
+        "description": "Firma del supervisor en pantalla por tarea y generación y guardado automático del certificado 5000-23",
+        "status": "acordado",
+        "evidence": "el supervisor marca en la tablet la formación de cada tarea y firma ahí mismo. El certificado 5000-23 se genera solo y queda guardado",
+        "component": "documentos_y_firmas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Generación de un formulario PDF propio y firma en pantalla; el componente no tiene horas de referencia.",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 16
+          },
+          {
+            "role": "Frontend",
+            "hours": 12
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 6
+          },
+          {
+            "role": "QA",
+            "hours": 4
+          }
+        ]
+      },
+      {
+        "description": "Aviso antes del vencimiento del reciclaje anual de cada persona",
+        "status": "acordado",
+        "evidence": "Que avise antes de que venza el reciclaje anual de cada persona",
+        "component": "notificaciones",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Recordatorio programado por vencimiento, sin otros canales pedidos.",
+        "custom_hours": []
+      },
+      {
+        "description": "Panel por cantera con quién está al día, formación pendiente y vencimientos del mes",
+        "status": "acordado",
+        "evidence": "quién está al día, quién tiene formación pendiente y qué vence este mes",
+        "component": "paneles_y_reportes",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Indicadores y filtros por cantera en nueve canteras y tres plantas, con vista para inspección.",
+        "custom_hours": []
+      },
+      {
+        "description": "Carga de manuales de seguridad (unos 40 documentos) y videos de formación",
+        "status": "acordado",
+        "evidence": "Son unos 40 documentos",
+        "component": "archivos",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Subida y almacenamiento de documentos y videos sin procesamiento especial.",
+        "custom_hours": []
+      },
+      {
+        "description": "Asistente en la tablet que responde solo con los manuales de seguridad, cita la fuente y deriva al supervisor si no hay respuesta",
+        "status": "acordado",
+        "evidence": "un asistente en la tablet que responda con nuestros manuales de seguridad y procedimientos. Son unos 40 documentos",
+        "component": "asistente_sobre_documentos",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Unos 40 documentos con citas, negativa a responder fuera de los manuales y conjunto de preguntas de evaluación por el riesgo de seguridad.",
+        "custom_hours": []
+      },
+      {
+        "description": "Encuesta corta de seguimiento a los 30, 60 y 90 días",
+        "status": "acordado",
+        "evidence": "un seguimiento a los 30, 60 y 90 días con una encuesta corta",
+        "component": "encuestas",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Encuesta corta con envío programado y resultados agregados.",
+        "custom_hours": [
+          {
+            "role": "Backend",
+            "hours": 24
+          },
+          {
+            "role": "Frontend",
+            "hours": 16
+          },
+          {
+            "role": "Diseño UX/UI",
+            "hours": 4
+          },
+          {
+            "role": "QA",
+            "hours": 6
+          }
+        ]
+      },
+      {
+        "description": "Rotación por cantera y por supervisor, cruzada con las respuestas de la encuesta de seguimiento",
+        "status": "acordado",
+        "evidence": "cruzarlo con la rotación por cantera y por supervisor",
+        "component": "analitica_de_personas",
+        "size": "M",
+        "quantity": 1,
+        "size_reason": "Historial de altas y bajas con cambios de supervisor, cruzado con encuestas; el componente no tiene horas de referencia.",
+        "custom_hours": [
+          {
+            "role": "Ingeniería de datos",
+            "hours": 32
+          },
+          {
+            "role": "Ciencia de datos",
+            "hours": 16
+          },
+          {
+            "role": "Backend",
+            "hours": 8
+          },
+          {
+            "role": "Frontend",
+            "hours": 8
+          },
+          {
+            "role": "QA",
+            "hours": 6
+          }
+        ]
+      },
+      {
+        "description": "Lectura de empleados, canteras y supervisores desde el HRIS de la empresa",
+        "status": "acordado",
+        "evidence": "El HRIS, que tiene API",
+        "component": "integracion_hris",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Solo lectura de empleados y estructura; se asume API sencilla hasta confirmar el sistema.",
+        "custom_hours": []
+      },
+      {
+        "description": "Formación de riesgos del lugar para contratistas que entran a las canteras",
+        "status": "opcional",
+        "evidence": "los contratistas que entran a las canteras necesitan la formación de riesgos del lugar. Si se puede incluir, mejor, pero no es lo principal",
+        "component": "lecciones_y_cuestionarios",
+        "size": "S",
+        "quantity": 1,
+        "size_reason": "Un curso corto de riesgos del lugar reutilizando el módulo de lecciones; se marca opcional.",
+        "custom_hours": []
+      }
+    ],
+    "open_decisions": [
+      {
+        "question": "¿La app será una aplicación web instalable o una app nativa para tablet?",
+        "options": [
+          "web instalable",
+          "app nativa"
+        ],
+        "assumed": "web instalable",
+        "evidence": "Una app de incorporación para tablet"
+      },
+      {
+        "question": "¿Qué HRIS usan y qué API tiene?",
+        "options": [
+          "BambooHR",
+          "Rippling",
+          "Gusto",
+          "UKG",
+          "ADP",
+          "Workday",
+          "SAP SuccessFactors",
+          "otro"
+        ],
+        "assumed": "otro",
+        "evidence": "El HRIS, que tiene API"
+      },
+      {
+        "question": "¿El piloto en dos canteras forma parte de este alcance o el despliegue es en las nueve canteras?",
+        "options": [
+          "piloto en dos canteras",
+          "nueve canteras"
+        ],
+        "assumed": "piloto en dos canteras",
+        "evidence": "Podríamos empezar con un piloto en dos canteras"
+      },
+      {
+        "question": "¿Se incluye la formación de riesgos del lugar para contratistas en esta entrega?",
+        "options": [
+          "sí",
+          "no"
+        ],
+        "assumed": "no",
+        "evidence": "Si se puede incluir, mejor, pero no es lo principal"
+      }
+    ],
+    "deadline": {
+      "amount": 4,
+      "unit": "meses",
+      "evidence": "en unos cuatro meses"
+    }
+  }
+}

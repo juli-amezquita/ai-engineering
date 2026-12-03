@@ -71,7 +71,7 @@ def test_estimate_returns_both_reports(client):
     assert data["estimation"].startswith("# Informe interno:")
     assert data["client_proposal"].startswith("# Propuesta:")
     assert data["summary"]["total_price_usd"] == 309_496
-    assert len(data["summary"]["open_scope_questions"]) == 1
+    assert len(data["summary"]["open_scope_questions"]) == 2
     assert data["estimated_cost_usd"] == pytest.approx(0.0076095, abs=1e-6)
     assert data["summary"]["review_hours"] is None  # sin inventario no hay horas del catálogo
 
@@ -91,7 +91,8 @@ def test_real_estimator_with_fake_anthropic(client, fake_anthropic):
     assert summary["requested_weeks"] == summary["duration_weeks"] == 17  # «en unos cuatro meses»
     assert summary["review_items"] == ["Encuestas a empleados (S): Requisito de encuestas: 30 h"]
     assert summary["open_scope_questions"] == [
-        "Requisito de lecciones_y_cuestionarios: se mencionó como deseable, sin decidirlo."
+        "¿Qué datos del HRIS se pueden leer? Opciones: solo los empleados; también el historial de puestos.",
+        "Requisito de lecciones_y_cuestionarios: se mencionó como deseable, sin decidirlo.",
     ]
     assert data["usage"]["output_tokens"] == 2 * 9_000  # la suma de las dos llamadas
     assert "De dónde salen las horas" in data["estimation"]

@@ -1,16 +1,15 @@
 """Las horas del inventario, calculadas con el catálogo: el modelo no las pone.
 
-Para cada requisito acordado, el componente da sus horas según el tamaño, la plataforma y la
+Para cada requisito que se estima, el componente da sus horas según el tamaño, la plataforma y la
 cantidad, y las reparte entre perfiles. El proyecto suma el descubrimiento, la configuración y el
 diseño de la aplicación, y un 35 % transversal (gestión, liderazgo técnico, QA y lanzamiento) sobre
-la construcción. Los requisitos que no
-están acordados no se estiman: los decide la consultora.
+la construcción. Se estima lo acordado que no depende de
+ninguna pregunta por confirmar (app/services/scope_rules.py); lo demás lo decide la consultora.
 
 Lo que el catálogo no cubre (componentes sin horas o requisitos a medida) usa las horas del modelo
 y queda marcado para revisión. Todas las reglas y sus fuentes están en app/context/catalog.py.
 """
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.context.catalog import (
@@ -30,6 +29,7 @@ from app.context.catalog import (
     Component,
 )
 from app.schemas.inventory import Requirement, ScopeInventory
+from app.services.scope_rules import estimated, is_estimated
 
 PROJECT, CATALOG, REVIEW, OVERHEAD = "proyecto", "catálogo", "a revisar", "transversal"
 OVERHEAD_NAME = "Gestión, liderazgo técnico, QA y lanzamiento"
@@ -122,11 +122,11 @@ def model_hours(requirement: Requirement) -> dict[str, int]:
 
 
 def missing_hours(inventory: ScopeInventory) -> list[int]:
-    """Posición de los requisitos acordados que necesitan horas del modelo y no las tienen."""
+    """Posición de los requisitos que se estiman y necesitan horas del modelo, pero no las tienen."""
     return [
         index
         for index, requirement in enumerate(inventory.requirements)
-        if requirement.status == "acordado" and needs_model_hours(requirement) and not model_hours(requirement)
+        if is_estimated(requirement, inventory) and needs_model_hours(requirement) and not model_hours(requirement)
     ]
 
 
@@ -142,10 +142,6 @@ def _requirement_line(requirement: Requirement, platform: str) -> HoursLine:
     return HoursLine(CATALOG, name, distribute(total, component.split, platform), component.basis)
 
 
-def agreed(requirements: Iterable[Requirement]) -> list[Requirement]:
-    return [requirement for requirement in requirements if requirement.status == "acordado"]
-
-
 def inventory_hours(inventory: ScopeInventory) -> InventoryHours:
     platform = inventory.platform
     lines = [
@@ -156,7 +152,7 @@ def inventory_hours(inventory: ScopeInventory) -> InventoryHours:
         HoursLine(PROJECT, DESIGN_NAME, {"Diseño UX/UI": DESIGN_HOURS[platform]},
                   f"Innovation Insight: diseño personalizado, {DESIGN_HOURS[platform]} h en {platform}"),
     ]
-    lines += [_requirement_line(requirement, platform) for requirement in agreed(inventory.requirements)]
+    lines += [_requirement_line(requirement, platform) for requirement in estimated(inventory)]
 
     built = sum(line.total for line in lines if line.name != DISCOVERY_NAME)
     overhead = built * OVERHEAD_RATE
