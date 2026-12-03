@@ -11,6 +11,7 @@ esquema de la respuesta no tiene horas. Tampoco ve ninguna cifra de dinero.
 """
 
 from app.context.catalog import PLATFORM_NAMES, PRODUCT_TYPES
+from app.context.checklist import CHECKLIST
 from app.context.cost_model import CONTINGENCY_RATE, HOURS_PER_WEEK
 from app.context.examples import ESTIMATION_EXAMPLES, ReferenceEstimation
 from app.schemas.inventory import Requirement, ScopeInventory
@@ -18,7 +19,7 @@ from app.services.catalog_hours import OVERHEAD, InventoryHours
 from app.services.draft_assembly import work_items
 from app.services.formatting import number, pct
 from app.services.prompt_builder import END_DELIMITER, EXAMPLE_DELIMITER
-from app.services.scope_rules import pending, questions_of
+from app.services.scope_rules import missing_data, pending, questions_of
 
 # Horas base que cabe en una semana de una persona, con los imprevistos incluidos.
 WEEKLY_BASE_HOURS = int(HOURS_PER_WEEK / (1 + CONTINGENCY_RATE))
@@ -105,7 +106,8 @@ precios: las cifras las pone el sistema.
 - `phases` son las etapas del cronograma que verá el cliente, con lo que recibe al terminar \
 cada una.
 - `client_questions` son los datos del cliente que te faltan, escritos como pregunta: el sistema \
-los presenta como puntos por confirmar. Lista vacía si no falta ninguno."""
+los presenta como puntos por confirmar. No repitas las preguntas ni los datos que faltan del \
+inventario, ni lo que ya responde la sección <cambios_de_alcance>. Lista vacía si no falta ninguno."""
 
 
 def build_rules() -> str:
@@ -210,6 +212,10 @@ def format_inventory(inventory: ScopeInventory, hours: InventoryHours) -> str:
             f"{n}. {q.question} Opciones: {'; '.join(q.options)}."
             for n, q in enumerate(inventory.open_questions, start=1)
         ]
+    missing = missing_data(inventory)
+    if missing:
+        lines += ["", "## Datos que faltan: no los supongas, ya están en los puntos por confirmar"]
+        lines += [f"- {CHECKLIST[point_id].question}" for point_id in missing]
     return "\n".join(lines)
 
 

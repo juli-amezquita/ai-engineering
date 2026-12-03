@@ -1,10 +1,17 @@
-"""Endpoint POST /api/v1/estimate (paso 5): recibe una transcripción y devuelve la estimación.
+"""Endpoints de estimación: las preguntas antes de estimar y la estimación.
+
+- `POST /api/v1/estimate/questions` hace solo el inventario y devuelve lo que hay que preguntarle a
+  la consultora: lo que la reunión dejó abierto y los datos que faltan.
+- `POST /api/v1/estimate` recibe la transcripción y, si las hay, las respuestas, y devuelve la
+  estimación. Python escribe las respuestas como cambios de alcance, así que la consultora nunca
+  redacta instrucciones para el modelo. Es una sola petición sin estado: con respuestas, el
+  inventario se repite con ellas.
 
 El router solo hace de capa HTTP: valida el request, llama al servicio de estimación, arma la
 response y traduce cada fallo a un código HTTP. El prefijo /api/v1 lo pone main.py.
 
-El estimador se inyecta con `Depends`, así los tests lo sustituyen con
-`app.dependency_overrides` y prueban el endpoint sin llamar al modelo ni tener una API key.
+El estimador y la revisión se inyectan con `Depends`, así los tests los sustituyen con
+`app.dependency_overrides` y prueban los endpoints sin llamar al modelo ni tener una API key.
 
 | Situación | Código |
 |---|---|
@@ -20,34 +27,81 @@ El estimador se inyecta con `Depends`, así los tests lo sustituyen con
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, TypeVar
 
 import anthropic
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.config import get_settings
 from app.schemas.estimation import (
     ErrorResponse,
     EstimateRequest,
     EstimateResponse,
     EstimateSummary,
+    QuestionsRequest,
+    QuestionsResponse,
+    ScopeQuestionOut,
     TokenUsage,
 )
 from app.services.catalog_hours import REVIEW
-from app.services.estimation_service import EstimationResult, estimate
-from app.services.llm_service import EstimationError
+from app.services.estimation_service import (
+    EstimationResult,
+    ScopeReview,
+    estimate,
+    review_scope,
+)
+from app.services.llm_service import CallUsage, EstimationError
 from app.services.planning import InvalidDraftError, NotASoftwareProjectError
 from app.services.pricing import WARNING
+from app.services.scope_questions import ScopeAnswer, with_answers
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Estimaciones"])
 
 Estimator = Callable[[str, str | None], Awaitable[EstimationResult]]
+Reviewer = Callable[[str, str | None], Awaitable[ScopeReview]]
+T = TypeVar("T")
 
 
 def get_estimator() -> Estimator:
     """El estimador real. Los tests lo sustituyen por uno que no llama al modelo."""
     return estimate
+
+
+def get_reviewer() -> Reviewer:
+    """La revisión del alcance real. Los tests la sustituyen por una que no llama al modelo."""
+    return review_scope
+
+
+def _usage(calls: tuple[CallUsage, ...]) -> TokenUsage:
+    return TokenUsage(
+        input_tokens=sum(call.input_tokens for call in calls),
+        cache_creation_input_tokens=sum(call.cache_creation_input_tokens for call in calls),
+        cache_read_input_tokens=sum(call.cache_read_input_tokens for call in calls),
+        output_tokens=sum(call.output_tokens for call in calls),
+    )
+
+
+def _to_questions(review: ScopeReview, provider: str) -> QuestionsResponse:
+    calls = review.inventory.calls
+    return QuestionsResponse(
+        questions=[
+            ScopeQuestionOut(
+                id=question.id,
+                kind=question.kind,
+                question=question.question,
+                options=list(question.choices),
+                not_estimated_until_answered=list(question.not_estimated),
+            )
+            for question in review.questions
+        ],
+        model=calls[0].model,
+        provider=provider,
+        usage=_usage(calls),
+        estimated_cost_usd=review.inventory.estimated_cost_usd,
+        latency_ms=sum(call.latency_ms for call in calls),
+    )
 
 
 def _to_response(result: EstimationResult) -> EstimateResponse:
@@ -128,8 +182,34 @@ async def create_estimate(
     request: EstimateRequest,
     estimator: Annotated[Estimator, Depends(get_estimator)],
 ) -> EstimateResponse:
+    answers = [ScopeAnswer(answer.question, answer.answer) for answer in request.answers]
+    result = await _run(estimator(request.transcription, with_answers(request.scope_changes, answers)))
+    return _to_response(result)
+
+
+@router.post(
+    "/estimate/questions",
+    response_model=QuestionsResponse,
+    summary="Devuelve lo que hay que preguntar antes de estimar",
+    description=(
+        "Una llamada al LLM: el inventario de alcance. Devuelve lo que la reunión dejó abierto, "
+        "con sus opciones y lo que no se estima sin respuesta, y los datos de la lista que la "
+        "reunión no dio. Las respuestas van después en `answers` de POST /api/v1/estimate."
+    ),
+    responses=RESPONSES,
+)
+async def create_questions(
+    request: QuestionsRequest,
+    reviewer: Annotated[Reviewer, Depends(get_reviewer)],
+) -> QuestionsResponse:
+    review = await _run(reviewer(request.transcription, request.scope_changes))
+    return _to_questions(review, get_settings().LLM_PROVIDER)
+
+
+async def _run(call: Awaitable[T]) -> T:
+    """Espera al servicio y traduce cada fallo a un código HTTP."""
     try:
-        result = await estimator(request.transcription, request.scope_changes)
+        return await call
     except NotASoftwareProjectError as error:
         detail = f"La transcripción no describe un proyecto de software: {error}"
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, detail) from error
@@ -157,4 +237,3 @@ async def create_estimate(
         logger.error("Error del proveedor: %s %s", error.status_code, type(error).__name__)
         detail = f"El proveedor del LLM respondió con un error ({error.status_code})"
         raise _error(status.HTTP_502_BAD_GATEWAY, detail) from error
-    return _to_response(result)

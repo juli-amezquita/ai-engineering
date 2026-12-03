@@ -102,9 +102,13 @@ def inventory_summary(inventory: ScopeInventory) -> str:
 
 
 async def generate_inventory(
-    transcription: str, scope_changes: str | None = None, on_event: EventCallback | None = None
+    transcription: str,
+    scope_changes: str | None = None,
+    on_event: EventCallback | None = None,
+    label: str = "Inventario",
 ) -> InventoryResult:
-    """Pide al modelo el inventario de alcance y completa las horas que falten."""
+    """Pide al modelo el inventario de alcance y completa las horas que falten. `label` nombra la
+    llamada en las métricas: el inventario que se repite con las respuestas lleva otro nombre."""
     notify = on_event or (lambda event: None)
     notify(StepStarted("inventario"))
     user_message = build_user_message(transcription, scope_changes)
@@ -113,7 +117,7 @@ async def generate_inventory(
         user_message,
         get_inventory_format(),
         ScopeInventory,
-        "Inventario",
+        label,
         on_text=watch(requirements_so_far, on_event),
     )
     if inventory.is_software_project:  # si no lo es, la estimación se detiene después

@@ -7,7 +7,8 @@ que pone el modelo (componentes sin referencia o a medida) se separan de las del
 
 También mide el alcance (app/services/scope_rules.py): las preguntas por confirmar, las que traían
 una opción supuesta (los inventarios de antes del 2 de diciembre), lo que queda por confirmar, lo
-acordado que depende de una pregunta y lo estimado con una frase dudosa en la reunión.
+acordado que depende de una pregunta, lo estimado con una frase dudosa en la reunión y los datos de
+la lista (app/context/checklist.py) que la reunión no da.
 
 Cada llamada cuesta dinero, así que no corre en los tests ni en el pipeline:
 
@@ -33,7 +34,14 @@ from app.schemas.inventory import ScopeInventory
 from app.services.catalog_hours import CATALOG, REVIEW, InventoryHours, inventory_hours
 from app.services.formatting import number
 from app.services.inventory_service import InventoryResult, generate_inventory, get_inventory_prompt
-from app.services.scope_rules import depends_on_question, doubtful, estimated, pending, questions_of
+from app.services.scope_rules import (
+    depends_on_question,
+    doubtful,
+    estimated,
+    missing_data,
+    pending,
+    questions_of,
+)
 from evals import consistency
 from evals.consistency import (
     CONFIG_FILE,
@@ -165,6 +173,7 @@ FIGURES: dict[str, Callable[[InventoryMetrics], float]] = {
     "Preguntas con una opción supuesta": lambda m: len(m.assumed),
     "Acordados que dependen de una pregunta": lambda m: len(depends_on_question(m.inventory)),
     "Estimados con una frase dudosa": lambda m: len(doubtful(m.inventory)),
+    "Datos que faltan": lambda m: len(missing_data(m.inventory)),
 }
 
 
@@ -284,6 +293,9 @@ def render_report(summary: InventorySummary) -> str:
             lines.append(f"- Por confirmar ({reason}): {requirement.description}")
         lines += [f"- Excluido: {r.description}" for r in inventory.requirements if r.status == "excluido"]
         lines += [f"- Frase dudosa («{phrase}»): {r.description}" for r, phrase in doubtful(inventory)]
+        missing = missing_data(inventory)
+        if missing:
+            lines.append(f"- Datos que faltan: {', '.join(missing)}")
         lines.append("")
     lines += ["## Horas que puso el modelo", "", "Son las que hay que revisar: el catálogo no tiene referencia.", ""]
     for m in summary.metrics:

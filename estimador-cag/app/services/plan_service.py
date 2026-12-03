@@ -14,6 +14,10 @@ evaluador de consistencia.
 
 Con `on_event`, avisa el avance (app/services/progress.py): el inventario, las horas y el plan,
 con el resumen y la propuesta de valor a medida que el modelo los escribe.
+
+Si el inventario ya se hizo, por ejemplo para preguntarle a la consultora lo que falta antes de
+estimar (app/services/estimation_service.review_scope), se pasa en `inventory_result` y no se
+vuelve a pedir.
 """
 
 from functools import lru_cache
@@ -21,12 +25,13 @@ from functools import lru_cache
 from anthropic import transform_schema
 
 from app.config import get_settings
+from app.schemas.inventory import ScopeInventory
 from app.schemas.plan import PlanDraft
 from app.services.catalog_hours import REVIEW, inventory_hours
 from app.services.draft_assembly import assemble_draft
 from app.services.formatting import number
-from app.services.inventory_service import generate_inventory
-from app.services.llm_service import DraftResult, call_structured
+from app.services.inventory_service import InventoryResult, generate_inventory
+from app.services.llm_service import CallUsage, DraftResult, call_structured
 from app.services.plan_prompt import build_plan_message, build_plan_prompt
 from app.services.planning import NotASoftwareProjectError
 from app.services.progress import (
@@ -57,17 +62,32 @@ def hours_summary(base_hours: int, review_hours: int) -> str:
     return summary
 
 
-async def generate_draft_from_inventory(
-    transcription: str, scope_changes: str | None = None, on_event: EventCallback | None = None
-) -> DraftResult:
-    """El borrador en dos llamadas. Si el inventario dice que no es software, no hay segunda."""
-    notify = on_event or (lambda event: None)
-    inventory_result = await generate_inventory(transcription, scope_changes, on_event)
-    inventory = inventory_result.inventory
+def ensure_software(inventory: ScopeInventory) -> None:
     if not inventory.is_software_project:
         raise NotASoftwareProjectError(
             inventory.not_software_reason or "La transcripción no describe un proyecto de software"
         )
+
+
+async def generate_draft_from_inventory(
+    transcription: str,
+    scope_changes: str | None = None,
+    on_event: EventCallback | None = None,
+    *,
+    inventory_result: InventoryResult | None = None,
+    earlier_calls: tuple[CallUsage, ...] = (),
+    inventory_label: str = "Inventario",
+) -> DraftResult:
+    """El borrador en dos llamadas. Si el inventario dice que no es software, no hay segunda.
+
+    `earlier_calls` son las llamadas que ya se hicieron antes en la misma estimación, como el
+    inventario de la revisión cuando después se repite con las respuestas: así cuentan en el costo.
+    """
+    notify = on_event or (lambda event: None)
+    if inventory_result is None:
+        inventory_result = await generate_inventory(transcription, scope_changes, on_event, inventory_label)
+    inventory = inventory_result.inventory
+    ensure_software(inventory)
     hours = inventory_hours(inventory)
     notify(StepDone("horas", hours_summary(hours.base_hours, hours.hours_of(REVIEW))))
     notify(StepStarted("plan"))
@@ -88,7 +108,7 @@ async def generate_draft_from_inventory(
     return DraftResult(
         draft=assemble_draft(inventory, hours, plan),
         provider=get_settings().LLM_PROVIDER,
-        calls=(*inventory_result.calls, plan_call),
+        calls=(*earlier_calls, *inventory_result.calls, plan_call),
         scope_changes=scope_changes,
         inventory=inventory,
     )

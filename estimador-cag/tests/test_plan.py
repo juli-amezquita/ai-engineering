@@ -107,6 +107,7 @@ def test_plan_prompt_does_not_ask_for_assumptions():
     prompt = get_plan_prompt()
     assert "supuesto razonable" not in prompt and "la opción que el inventario asume" not in prompt
     assert "no lo supongas ni lo inventes" in prompt and "`client_questions`" in prompt
+    assert "ni lo que ya responde la sección <cambios_de_alcance>" in prompt
     assert "solo dos cosas: las condiciones fijas de la consultora" in prompt
     assert '"client_questions": []' in prompt  # las referencias lo muestran vacío
 

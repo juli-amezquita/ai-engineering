@@ -1,19 +1,26 @@
-"""Interfaz de chat del estimador (sesión 3, niveles 1, 2 y 3).
+"""Interfaz guiada del estimador (sesión 3, niveles 1, 2 y 3, y paso 7 del plan del alcance).
 
 Arranque, desde `estimador-cag/`: `uv run streamlit run streamlit_app.py`.
 
-Es solo la capa de presentación. Se pega la transcripción, la interfaz llama al mismo servicio que
-usa el endpoint (`estimation_service.estimate`) y muestra los dos informes. Por eso el system
-prompt, el catálogo de horas, las estimaciones de referencia y los cálculos son los del endpoint
-por construcción, y la API key se lee del `.env` con `config.py`, igual que en FastAPI.
+Es solo la capa de presentación, en dos pasos:
+1. Se pega la transcripción y la interfaz pide la revisión del alcance
+   (`estimation_service.review_scope`): el inventario y lo que hay que preguntar.
+2. Si hay preguntas, se muestran en un formulario, con sus opciones como botones. La consultora
+   responde las que sabe y estima, o estima sin responder (`estimation_service.estimate`). No
+   escribe instrucciones para el modelo: Python convierte las respuestas en cambios de alcance.
+
+Es lo que pidió el docente en la clase de la sesión 3: que la herramienta guíe al usuario, en lugar
+de un chat en el que el usuario tiene que saber redactar. Usa el mismo servicio que la API, así que
+el system prompt, el catálogo de horas, las estimaciones de referencia y los cálculos son los del
+endpoint por construcción, y la API key se lee del `.env` con `config.py`, igual que en FastAPI.
 
 Decisiones:
-- Cada mensaje es una transcripción nueva y una estimación independiente. El historial se ve en
-  pantalla, pero no se reenvía al modelo: el estimador es single-turn.
-- La transcripción se valida con `EstimateRequest`, el mismo esquema del endpoint.
-- El servicio es asíncrono y el script de Streamlit no: cada estimación corre con `asyncio.run`.
-- Una estimación tarda alrededor de un minuto. Mientras tanto, la caja de texto se desactiva
-  para que un segundo mensaje no interrumpa la llamada en curso.
+- Cada transcripción es una estimación independiente. El historial se ve en pantalla, pero no se
+  reenvía al modelo.
+- La transcripción se valida con `QuestionsRequest`, el mismo esquema del endpoint.
+- El servicio es asíncrono y el script de Streamlit no: cada llamada corre con `asyncio.run`.
+- Una sola ronda de preguntas. Sin respuestas, la estimación usa el inventario de la revisión y no
+  hay otra llamada; con respuestas, el inventario se repite una vez con ellas.
 - Nivel 2, streaming: el modelo responde en JSON y el informe lo escribe Python al final, así que
   lo que se ve escribiéndose es lo que el modelo escribe, leído aunque llegue incompleto
   (app/services/progress.py): los requisitos del inventario con su estado, y después el resumen
@@ -38,8 +45,8 @@ from pydantic import ValidationError
 
 from app.config import get_settings
 from app.context.examples import ESTIMATION_EXAMPLES
-from app.schemas.estimation import EstimateRequest
-from app.services.estimation_service import estimate
+from app.schemas.estimation import QuestionsRequest
+from app.services.estimation_service import ScopeReview, estimate, review_scope
 from app.services.formatting import number
 from app.services.inventory_service import get_hours_prompt, get_inventory_prompt
 from app.services.llm_service import CallUsage, EstimationError
@@ -53,6 +60,13 @@ from app.services.progress import (
     StepDone,
     StepStarted,
     plural,
+)
+from app.services.scope_questions import (
+    MEETING,
+    OTHER,
+    UNKNOWN,
+    ScopeAnswer,
+    ScopeQuestion,
 )
 
 logger = logging.getLogger("app.streamlit")
@@ -231,33 +245,6 @@ def sidebar() -> object:
     return area
 
 
-def estimate_reply(transcription: str) -> dict:
-    """Valida la transcripción, pide la estimación mostrando el avance y devuelve la respuesta."""
-    try:
-        request = EstimateRequest(transcription=transcription)
-    except ValidationError:
-        return {"kind": "error", "text": "La transcripción debe tener entre 50 y 200,000 caracteres."}
-    start = time.perf_counter()
-    with st.status("Estimando. Tarda alrededor de un minuto…", expanded=True) as status:
-        view = ProgressView(status)
-        try:
-            result = asyncio.run(estimate(request.transcription, on_event=view))
-        except Exception as error:
-            logger.warning("La estimación falló: %s", type(error).__name__)
-            status.update(label="La estimación no se pudo completar", state="error", expanded=False)
-            return {"kind": "error", "text": error_message(error)}
-        seconds = round(time.perf_counter() - start)
-        status.update(label=f"Estimación lista en {seconds} segundos", state="complete", expanded=False)
-    st.session_state.last_calls = result.llm.calls
-    return {
-        "kind": "estimation",
-        "internal_report": result.internal_report,
-        "client_proposal": result.client_proposal,
-        "steps": view.steps,
-        "seconds": seconds,
-    }
-
-
 def markdown(text: str) -> str:
     """Prepara un informe para `st.markdown(..., unsafe_allow_html=True)`.
 
@@ -271,31 +258,138 @@ def markdown(text: str) -> str:
     return text.replace("$", r"\$")
 
 
-def show(message: dict, live: bool = False) -> None:
-    """Dibuja un mensaje. En vivo, el recuadro de estado ya mostró los pasos; en el historial, van
-    en un desplegable cerrado."""
-    if message["kind"] == "transcription":
-        words = len(message["text"].split())
-        with st.expander(f"Transcripción · {words:,} palabras"):
-            st.text(message["text"])
-    elif message["kind"] == "error":
-        st.error(message["text"])
-    else:
-        if message.get("steps") and not live:
-            with st.expander(f"Cómo se armó · {message['seconds']} segundos"):
-                st.markdown(markdown(steps_markdown(message["steps"])), unsafe_allow_html=True)
-        internal, proposal = st.tabs(["Informe interno (confidencial)", "Propuesta para el cliente"])
-        with internal:
-            st.markdown(markdown(message["internal_report"]), unsafe_allow_html=True)
-        with proposal:
-            st.markdown(markdown(message["client_proposal"]), unsafe_allow_html=True)
+def run_review(transcription: str) -> None:
+    """Valida la transcripción y pide la revisión del alcance, mostrando el avance."""
+    try:
+        request = QuestionsRequest(transcription=transcription)
+    except ValidationError:
+        st.error("La transcripción debe tener entre 50 y 200,000 caracteres.")
+        return
+    start = time.perf_counter()
+    with st.status("Revisando el alcance de la reunión…", expanded=True) as status:
+        view = ProgressView(status)
+        try:
+            review = asyncio.run(review_scope(request.transcription, on_event=view))
+        except Exception as error:
+            logger.warning("La revisión falló: %s", type(error).__name__)
+            status.update(label="La revisión no se pudo completar", state="error", expanded=False)
+            st.error(error_message(error))
+            return
+        seconds = round(time.perf_counter() - start)
+        status.update(label=f"Alcance revisado en {seconds} segundos", state="complete", expanded=False)
+    st.session_state.last_calls = review.inventory.calls
+    st.session_state.round = st.session_state.get("round", 0) + 1
+    st.session_state.pending = {
+        "transcription": request.transcription,
+        "review": review,
+        "steps": view.steps,
+        "seconds": seconds,
+    }
+
+
+def questions_intro(questions: tuple[ScopeQuestion, ...]) -> str:
+    meeting = sum(1 for question in questions if question.kind == MEETING)
+    data = len(questions) - meeting
+    parts = []
+    if meeting:
+        parts.append(plural(meeting, "pregunta que la reunión dejó abierta", "preguntas que la reunión dejó abiertas"))
+    if data:
+        parts.append(plural(data, "dato que falta", "datos que faltan"))
+    return (
+        f"Antes de estimar: {' y '.join(parts)}. Responde lo que sepas. Lo que no respondas queda "
+        "por confirmar en la propuesta."
+    )
+
+
+def answers_from_form(questions: tuple[ScopeQuestion, ...], round_: int) -> list[ScopeAnswer]:
+    """Las respuestas elegidas. "Otra respuesta" usa lo que se escribió debajo."""
+    answers = []
+    for question in questions:
+        choice = st.session_state.get(f"opcion-{round_}-{question.id}")
+        if choice == OTHER:
+            choice = st.session_state.get(f"otra-{round_}-{question.id}", "").strip() or None
+        if choice and choice != UNKNOWN:
+            answers.append(ScopeAnswer(question.question, choice))
+    return answers
+
+
+def questions_form(pending: dict) -> list[ScopeAnswer] | None:
+    """El formulario de preguntas. Devuelve las respuestas al pulsar un botón; si no, None."""
+    review: ScopeReview = pending["review"]
+    round_ = st.session_state.round
+    st.subheader("2. Antes de estimar")
+    if not review.questions:
+        st.success("La reunión responde todo lo que hace falta para estimar.")
+        return [] if st.button("Estimar", type="primary") else None
+    st.write(questions_intro(review.questions))
+    with st.form(f"preguntas-{round_}"):
+        for question in review.questions:
+            st.radio(question.question, question.choices, index=None, key=f"opcion-{round_}-{question.id}")
+            if question.not_estimated:
+                st.caption("Sin respuesta, no se estima: " + "; ".join(question.not_estimated) + ".")
+            st.text_input(
+                "Si elegiste «Otra respuesta», escríbela aquí",
+                key=f"otra-{round_}-{question.id}",
+                max_chars=2_000,
+            )
+        with_answers = st.form_submit_button("Estimar con estas respuestas", type="primary")
+        without = st.form_submit_button("Estimar sin responder")
+    if with_answers:
+        return answers_from_form(review.questions, round_)
+    return [] if without else None
+
+
+def run_estimate(pending: dict, answers: list[ScopeAnswer]) -> dict | None:
+    """Pide la estimación a partir de la revisión y de las respuestas, mostrando el avance."""
+    start = time.perf_counter()
+    with st.status("Estimando. Tarda alrededor de un minuto…", expanded=True) as status:
+        view = ProgressView(status)
+        try:
+            result = asyncio.run(
+                estimate(pending["transcription"], on_event=view, review=pending["review"], answers=answers)
+            )
+        except Exception as error:
+            logger.warning("La estimación falló: %s", type(error).__name__)
+            status.update(label="La estimación no se pudo completar", state="error", expanded=False)
+            st.error(error_message(error))
+            return None
+        seconds = round(time.perf_counter() - start)
+        status.update(label=f"Estimación lista en {seconds} segundos", state="complete", expanded=False)
+    st.session_state.last_calls = result.llm.calls
+    return {
+        "transcription": pending["transcription"],
+        "answers": [(answer.question, answer.answer) for answer in answers],
+        "internal_report": result.internal_report,
+        "client_proposal": result.client_proposal,
+        "steps": [*pending["steps"], *view.steps],
+        "seconds": pending["seconds"] + seconds,
+    }
+
+
+def show(estimation: dict) -> None:
+    """Una estimación del historial: la transcripción, cómo se armó, las respuestas y los informes."""
+    words = len(estimation["transcription"].split())
+    with st.expander(f"Transcripción · {words:,} palabras"):
+        st.text(estimation["transcription"])
+    with st.expander(f"Cómo se armó · {estimation['seconds']} segundos"):
+        st.markdown(markdown(steps_markdown(estimation["steps"])), unsafe_allow_html=True)
+    if estimation["answers"]:
+        with st.expander(f"Respuestas antes de estimar · {len(estimation['answers'])}"):
+            lines = [f"- {question} **{answer}**" for question, answer in estimation["answers"]]
+            st.markdown(markdown("\n".join(lines)), unsafe_allow_html=True)
+    internal, proposal = st.tabs(["Informe interno (confidencial)", "Propuesta para el cliente"])
+    with internal:
+        st.markdown(markdown(estimation["internal_report"]), unsafe_allow_html=True)
+    with proposal:
+        st.markdown(markdown(estimation["client_proposal"]), unsafe_allow_html=True)
 
 
 st.set_page_config(page_title="Estimador de software", layout="wide")
 st.title("Estimador de proyectos de software")
 st.caption(
-    "Pega la transcripción de la reunión con el cliente. Recibes el informe interno, "
-    "con costos y márgenes, y la propuesta para el cliente."
+    "Pega la transcripción de la reunión con el cliente. Antes de estimar, el estimador te pregunta "
+    "lo que la reunión no dejó claro, con opciones. Recibes el informe interno, con costos y "
+    "márgenes, y la propuesta para el cliente."
 )
 
 try:
@@ -304,25 +398,31 @@ except ValidationError as error:
     st.error(error.errors()[0]["msg"].removeprefix("Value error, "))
     st.stop()
 
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+if "estimations" not in st.session_state:
+    st.session_state.estimations = []
 
 metrics_area = sidebar()
 
-for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        show(message)
+for number_, estimation in enumerate(st.session_state.estimations, start=1):
+    st.subheader(f"Estimación {number_}")
+    show(estimation)
+    st.divider()
 
-transcription = st.chat_input(
-    "Pega aquí la transcripción de la reunión", max_chars=200_000, submit_mode="disable"
-)
-if transcription:
-    question = {"role": "user", "kind": "transcription", "text": transcription}
-    st.session_state.messages.append(question)
-    with st.chat_message("user"):
-        show(question)
-    with st.chat_message("assistant"):
-        answer = {"role": "assistant", **estimate_reply(transcription)}
-        show(answer, live=True)
-    st.session_state.messages.append(answer)
+st.subheader("1. Transcripción")
+with st.form("transcripcion", clear_on_submit=True):
+    transcription = st.text_area("Pega aquí la transcripción de la reunión", max_chars=200_000, height=200)
+    reviewed = st.form_submit_button("Revisar el alcance", type="primary")
+if reviewed:
+    st.session_state.pop("pending", None)
+    run_review(transcription)
     show_metrics(metrics_area, st.session_state.get("last_calls"))
+
+pending = st.session_state.get("pending")
+if pending:
+    answers = questions_form(pending)
+    if answers is not None:
+        estimation = run_estimate(pending, answers)
+        if estimation is not None:
+            st.session_state.estimations.append(estimation)
+            del st.session_state.pending
+            st.rerun()

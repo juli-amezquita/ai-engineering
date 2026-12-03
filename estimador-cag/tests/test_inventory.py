@@ -56,7 +56,7 @@ HRIS_QUESTION = OpenQuestion(
 )
 
 
-def inventory(requirements, platform="web", deadline=FOUR_MONTHS, questions=(HRIS_QUESTION,)):
+def inventory(requirements, platform="web", deadline=FOUR_MONTHS, questions=(HRIS_QUESTION,), missing=()):
     return ScopeInventory(
         is_software_project=True,
         not_software_reason="",
@@ -65,6 +65,7 @@ def inventory(requirements, platform="web", deadline=FOUR_MONTHS, questions=(HRI
         platform_reason="la reunión no lo decidió",
         open_questions=list(questions),
         requirements=requirements,
+        missing_data=list(missing),
         deadline=deadline,
     )
 

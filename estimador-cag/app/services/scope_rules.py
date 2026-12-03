@@ -25,6 +25,7 @@ import re
 import unicodedata
 from collections.abc import Sequence
 
+from app.context.checklist import CHECKLIST, DEADLINE
 from app.schemas.draft import Phase
 from app.schemas.inventory import OpenQuestion, Requirement, ScopeInventory
 
@@ -108,10 +109,16 @@ def _stems(text: str) -> dict[str, str]:
 _STOPWORD_STEMS = {_stem(word) for word in STOPWORDS}
 
 
+# Nombres propios que pueden abrir una opción y no se pasan a minúscula. Las siglas, como ADP o
+# HRIS, ya se respetan porque su segunda letra es mayúscula.
+PROPER_NOUNS = {"Workday", "Microsoft", "Google", "Rippling", "Gusto", "Teamsters", "Riverside"}
+
+
 def _clause(text: str) -> str:
     """El texto sin el punto final y, si empieza con mayúscula de oración, en minúscula."""
     text = text.strip().rstrip(". ")
-    if len(text) > 1 and text[0].isupper() and text[1].islower():
+    first_word = text.split(" ", 1)[0].strip(",;:")
+    if len(text) > 1 and text[0].isupper() and text[1].islower() and first_word not in PROPER_NOUNS:
         return text[0].lower() + text[1:]
     return text
 
@@ -155,11 +162,23 @@ def depends_on_question(inventory: ScopeInventory) -> list[Requirement]:
     ]
 
 
+def missing_data(inventory: ScopeInventory) -> list[str]:
+    """Los datos de la lista que la reunión no responde, sin repetir y en el orden de la lista.
+
+    Si el inventario ya trae un plazo, el plazo no falta, aunque el modelo lo haya marcado.
+    """
+    marked = set(inventory.missing_data)
+    if inventory.deadline is not None:
+        marked.discard(DEADLINE)
+    return [point_id for point_id in CHECKLIST if point_id in marked]
+
+
 def pending_points(inventory: ScopeInventory) -> list[str]:
     """Los puntos por confirmar, para el informe interno y la propuesta.
 
     Primero cada pregunta, con sus opciones y lo que no se estima hasta confirmarla. Después los
-    requisitos opcionales o condicionados que no dependen de ninguna pregunta.
+    requisitos opcionales o condicionados que no dependen de ninguna pregunta. Al final, los datos
+    de la lista que faltan: no sacan nada de la estimación, pero hay que confirmarlos.
     """
     points = []
     not_estimated = pending(inventory)
@@ -177,6 +196,9 @@ def pending_points(inventory: ScopeInventory) -> list[str]:
     for requirement in not_estimated:
         if not questions_of(requirement, inventory):
             points.append(f"{requirement.description.strip().rstrip('. ')}: {PENDING[requirement.status]}.")
+    for point_id in missing_data(inventory):
+        point = CHECKLIST[point_id]
+        points.append(f"{point.question} Opciones: {'; '.join(_clause(option) for option in point.options)}.")
     return points
 
 

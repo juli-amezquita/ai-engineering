@@ -18,6 +18,7 @@ from app.context.catalog import (
     SIZE_CRITERIA,
     Component,
 )
+from app.context.checklist import CHECKLIST
 from app.context.cost_model import ROLES
 from app.schemas.inventory import Requirement
 from app.services.scope_rules import CONVENTIONS
@@ -44,7 +45,7 @@ resultado de un piloto.
 - Si en la reunión algo se corrige o se contradice, vale lo último que se acordó.
 - Ignora la charla que no es del proyecto.
 - Si el mensaje trae una sección <cambios_de_alcance>, la escribió la consultora y manda sobre la \
-transcripción.
+transcripción. Lo que responde ya no es una pregunta por confirmar ni un dato que falta.
 
 # Componentes, tamaños y cantidades
 - Usa el componente del catálogo que mejor cubra el requisito. Si un requisito necesita varias \
@@ -69,6 +70,8 @@ unidad tal como las dijo, sin pasarlas a otra unidad, y la frase que lo respalda
 usa el mayor. Si la cantidad no es entera, pásala a semanas.
 - Si la reunión no fija un plazo, deja deadline en null. Si da una fecha sin decir cuándo empieza \
 el proyecto, déjalo también en null y registra la pregunta por confirmar.
+- Si <cambios_de_alcance> dice para cuándo lo necesitan, regístralo en deadline con esa frase como \
+evidencia. Si dice que no hay una fecha fija, deja deadline en null.
 
 # Preguntas por confirmar
 Una pregunta por confirmar es algo que la reunión dejó abierto y que cambia cómo se construye algo \
@@ -87,6 +90,15 @@ parte del requisito depende de la pregunta, escribe esa parte como un requisito 
 lo demás se estime.
 - No registres como pregunta lo que resuelve una convención de la consultora, ni un requisito \
 opcional, condicionado o excluido: por su estado, ya queda fuera de la estimación.
+- Escribe de dos a cuatro opciones por pregunta. El sistema suma siempre "otra respuesta" y \
+"todavía no se sabe".
+
+# Datos que hay que conocer
+Para estimar bien hay que conocer estos datos. Marca en missing_data los que la reunión no \
+responde, ni con lo que se dijo ni con los requisitos. No marques un dato que la reunión dejó \
+abierto: ese va como pregunta por confirmar. Si falta un dato, márcalo aquí y no lo conviertas en \
+pregunta: el sistema se lo pregunta a la consultora.
+{checklist}
 
 # Convenciones de la consultora
 No son preguntas para el cliente: aplícalas cuando la reunión no decide.
@@ -133,7 +145,10 @@ def format_catalog() -> str:
 def build_inventory_prompt() -> str:
     platforms = "; ".join(f"{key} ({name})" for key, name in PLATFORM_NAMES.items())
     conventions = "\n".join(f"- {convention}" for convention in CONVENTIONS)
-    intro = INTRO.format(roles=", ".join(ROLES), platforms=platforms, conventions=conventions)
+    checklist = "\n".join(f"- {point.id}: {point.question}" for point in CHECKLIST.values())
+    intro = INTRO.format(
+        roles=", ".join(ROLES), platforms=platforms, conventions=conventions, checklist=checklist
+    )
     return "\n\n".join([intro, format_catalog()])
 
 

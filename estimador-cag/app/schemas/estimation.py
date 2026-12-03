@@ -8,9 +8,13 @@ la consultora necesita de cada estimación:
 - `summary` resume las cifras clave, para no tener que leerlas del Markdown;
 - `usage`, `estimated_cost_usd`, `latency_ms` y `created_at` registran lo que costaron las
   llamadas al modelo.
+
+Antes de estimar se pueden pedir las preguntas para la consultora (`QuestionsResponse`) y mandar
+sus respuestas en `answers`: Python las escribe como cambios de alcance.
 """
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -25,7 +29,7 @@ EXAMPLE_TRANSCRIPTION = (
 )
 
 
-class EstimateRequest(BaseModel):
+class QuestionsRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     transcription: str = Field(
@@ -50,6 +54,26 @@ class EstimateRequest(BaseModel):
         return value or None
 
 
+class ScopeAnswerIn(BaseModel):
+    """La respuesta de la consultora a una pregunta de `POST /api/v1/estimate/questions`."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    question: str = Field(max_length=1_000, description="La pregunta, tal como llegó")
+    answer: str = Field(
+        max_length=2_000,
+        description='Una de sus opciones o el texto de "Otra respuesta". "Todavía no se sabe" la deja por confirmar',
+    )
+
+
+class EstimateRequest(QuestionsRequest):
+    answers: list[ScopeAnswerIn] = Field(
+        default_factory=list,
+        max_length=40,
+        description="Respuestas a las preguntas antes de estimar. Python las escribe como cambios de alcance",
+    )
+
+
 class TokenUsage(BaseModel):
     """Suma de las llamadas al modelo: el inventario, la que completa horas si hizo falta, y el plan."""
 
@@ -57,6 +81,34 @@ class TokenUsage(BaseModel):
     cache_creation_input_tokens: int = Field(description="Entrada escrita en la caché")
     cache_read_input_tokens: int = Field(description="Entrada leída de la caché")
     output_tokens: int = Field(description="Salida, con los tokens de thinking")
+
+
+class ScopeQuestionOut(BaseModel):
+    """Lo que hay que preguntarle a la consultora antes de estimar."""
+
+    id: str = Field(description='"pregunta-N" si la dejó abierta la reunión; el identificador de la lista si es un dato que falta')
+    kind: Literal["reunion", "dato"] = Field(
+        description=(
+            "reunion: la reunión la dejó abierta, y lo que depende de ella no se estima sin respuesta; "
+            "dato: un dato de la lista que la reunión no dio, y sin respuesta no saca nada de la estimación"
+        )
+    )
+    question: str
+    options: list[str] = Field(description='Las opciones, más "Otra respuesta" y "Todavía no se sabe"')
+    not_estimated_until_answered: list[str] = Field(
+        description="Los requisitos que no se estiman mientras no se responda"
+    )
+
+
+class QuestionsResponse(BaseModel):
+    questions: list[ScopeQuestionOut] = Field(description="Vacía si la reunión responde todo lo que hace falta")
+    model: str
+    provider: str
+    usage: TokenUsage
+    estimated_cost_usd: float | None = Field(
+        description="Costo estimado de las llamadas al modelo; null si no se conoce su precio"
+    )
+    latency_ms: int = Field(description="Duración de las llamadas al modelo")
 
 
 class EstimateSummary(BaseModel):

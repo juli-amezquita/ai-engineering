@@ -2,7 +2,7 @@
 
 El estimador lee la transcripción de una reunión con un cliente y devuelve dos documentos: un informe interno para la consultora, con las horas, los costos y los márgenes, y una propuesta de negocio para el cliente. Usa una arquitectura CAG (*Cache-Augmented Generation*): en lugar de buscar información en una base de datos, cada llamada al modelo lleva en su system prompt, las instrucciones fijas que el modelo recibe siempre, el catálogo de componentes y tres estimaciones de referencia de la consultora.
 
-Es mi versión del proyecto guía del Máster en AI Engineering de LIDR. La sesión 2 armó el servicio y la sesión 3 le sumó una interfaz de chat con Streamlit, con los tres niveles del ejercicio: el chat, la estimación escribiéndose en pantalla y un panel lateral con el contexto que recibe el modelo. Esta rama le suma las reglas para que el modelo no improvise el alcance (ver **Cómo se decide el alcance**). La consultora, los clientes y las cifras son ficticios: una consultora pequeña del sur de California que hace productos de RR. HH. y People Analytics para empresas de cemento, hormigón premezclado, áridos y minería.
+Es mi versión del proyecto guía del Máster en AI Engineering de LIDR. La sesión 2 armó el servicio y la sesión 3 le sumó una interfaz de chat con Streamlit, con los tres niveles del ejercicio: el chat, la estimación escribiéndose en pantalla y un panel lateral con el contexto que recibe el modelo. Esta rama le suma las reglas para que el modelo no improvise el alcance, y un paso antes de estimar en el que el estimador le pregunta a la consultora lo que falta, con opciones (ver **Cómo se decide el alcance**). La consultora, los clientes y las cifras son ficticios: una consultora pequeña del sur de California que hace productos de RR. HH. y People Analytics para empresas de cemento, hormigón premezclado, áridos y minería.
 
 ## Cómo funciona
 
@@ -10,21 +10,25 @@ Una estimación pasa por dos llamadas al modelo y por varios cálculos en Python
 
 ```mermaid
 flowchart TD
-    UI["Interfaz de chat<br/>(Streamlit)"] --> S
-    API["API<br/>POST /api/v1/estimate"] --> S
+    UI["Interfaz guiada<br/>(Streamlit)"] --> S
+    API["API<br/>/estimate/questions y /estimate"] --> S
     S["Transcripción de la reunión"] --> M1["Llamada 1 al modelo<br/>inventario de alcance:<br/>qué pidió el cliente y con qué componente"]
-    M1 --> P1["Python<br/>horas de cada partida con el catálogo<br/>y plazo en semanas"]
+    M1 --> Q["Preguntas a la consultora<br/>lo que la reunión dejó abierto<br/>y los datos que faltan, con opciones"]
+    Q -->|con respuestas| M1b["Llamada 1 otra vez<br/>el inventario con las respuestas"]
+    Q -->|sin preguntas o sin respuestas| P1
+    M1b --> P1["Python<br/>horas de cada partida con el catálogo<br/>y plazo en semanas"]
     P1 --> M2["Llamada 2 al modelo<br/>plan: etapas, entregables y textos,<br/>sin poder tocar las horas"]
     M2 --> P2["Python<br/>cronograma semana a semana,<br/>costos, precio y controles"]
     P2 --> R1["Informe interno<br/>para la consultora"]
     P2 --> R2["Propuesta<br/>para el cliente"]
 ```
 
-1. **El modelo arma el inventario de alcance.** Lee la transcripción y el catálogo, y devuelve la lista de requisitos de la reunión. De cada requisito dice si quedó acordado, si es opcional, si depende de algo que no se decidió o si se excluyó. También cita la frase de la reunión que lo respalda y elige el componente del catálogo que lo cubre, con su tamaño (S, M o L). Además devuelve la plataforma, el plazo que pidió el cliente, con las palabras que usó, y las preguntas que la reunión dejó sin responder, sin suponer ninguna respuesta. La respuesta llega en JSON gracias a *structured outputs*, una función de la API que obliga al modelo a seguir un esquema fijo (`app/schemas/inventory.py`).
-2. **Python pone las horas y el plazo.** Calcula las horas de cada requisito con el catálogo (`app/context/catalog.py`), según el componente, el tamaño, la cantidad y la plataforma, y pasa el plazo a semanas: «en unos cuatro meses» son 17. El modelo solo pone horas a lo que el catálogo no cubre, y esas partidas quedan marcadas para que alguien las revise.
-3. **El modelo organiza el proyecto y redacta.** En la segunda llamada recibe la transcripción y las partidas con sus horas, y devuelve el plan (`app/schemas/plan.py`). El plan trae las etapas con sus semanas y sus entregables, en qué etapas se trabaja cada partida, los gastos reembolsables, la propuesta de valor y los riesgos para la consultora. El esquema del plan no tiene campos de horas, así que el modelo no las puede cambiar.
-4. **Python arma el cronograma y el precio.** Suma un 10 % de imprevistos sobre el costo del proyecto, reparte las horas semana a semana y comprueba que nadie pase de 40 horas por semana (ver **Cómo se arma el cronograma**). Después calcula el precio que deja un 30 % de utilidad neta, sin pasar de 150 USD por hora, junto con el estado de resultados, la caja, el margen de negociación, la sensibilidad y los controles.
-5. **Python escribe los dos documentos en Markdown.** El informe interno es confidencial: trae los costos, los márgenes, las alertas, la comparación con proyectos terminados y de dónde sale cada hora. La propuesta para el cliente trae la propuesta de valor, el cronograma por etapa, la inversión y la forma de pago. Cada tarifa de la propuesta ya incluye su costo, sus imprevistos y la rentabilidad, así que esas partes nunca se ven por separado, y todo suma el precio exacto, al dólar.
+1. **El modelo arma el inventario de alcance.** Lee la transcripción y el catálogo, y devuelve la lista de requisitos de la reunión. De cada requisito dice si quedó acordado, si es opcional, si depende de algo que no se decidió o si se excluyó. También cita la frase de la reunión que lo respalda y elige el componente del catálogo que lo cubre, con su tamaño (S, M o L). Además devuelve la plataforma, el plazo que pidió el cliente, con las palabras que usó, las preguntas que la reunión dejó sin responder, sin suponer ninguna respuesta, y qué datos de una lista fija no da la reunión. La respuesta llega en JSON gracias a *structured outputs*, una función de la API que obliga al modelo a seguir un esquema fijo (`app/schemas/inventory.py`).
+2. **El estimador pregunta lo que falta.** Antes de seguir, muestra lo que la reunión dejó abierto y los datos de una lista fija que la reunión no dio, cada uno con sus opciones. La consultora responde lo que sabe, o estima sin responder. Python escribe las respuestas como cambios de alcance y el inventario se repite una vez con ellas (ver **Cómo se decide el alcance**).
+3. **Python pone las horas y el plazo.** Calcula las horas de cada requisito con el catálogo (`app/context/catalog.py`), según el componente, el tamaño, la cantidad y la plataforma, y pasa el plazo a semanas: «en unos cuatro meses» son 17. El modelo solo pone horas a lo que el catálogo no cubre, y esas partidas quedan marcadas para que alguien las revise.
+4. **El modelo organiza el proyecto y redacta.** En la segunda llamada recibe la transcripción y las partidas con sus horas, y devuelve el plan (`app/schemas/plan.py`). El plan trae las etapas con sus semanas y sus entregables, en qué etapas se trabaja cada partida, los gastos reembolsables, la propuesta de valor y los riesgos para la consultora. El esquema del plan no tiene campos de horas, así que el modelo no las puede cambiar.
+5. **Python arma el cronograma y el precio.** Suma un 10 % de imprevistos sobre el costo del proyecto, reparte las horas semana a semana y comprueba que nadie pase de 40 horas por semana (ver **Cómo se arma el cronograma**). Después calcula el precio que deja un 30 % de utilidad neta, sin pasar de 150 USD por hora, junto con el estado de resultados, la caja, el margen de negociación, la sensibilidad y los controles.
+6. **Python escribe los dos documentos en Markdown.** El informe interno es confidencial: trae los costos, los márgenes, las alertas, la comparación con proyectos terminados y de dónde sale cada hora. La propuesta para el cliente trae la propuesta de valor, el cronograma por etapa, la inversión y la forma de pago. Cada tarifa de la propuesta ya incluye su costo, sus imprevistos y la rentabilidad, así que esas partes nunca se ven por separado, y todo suma el precio exacto, al dólar.
 
 Tres principios de alcance guían todo el recorrido. Solo se estima lo que la reunión dejó acordado, sin añadir ni quitar nada. Lo que quedó sin decidir no se estima, no se supone y aparece en los dos documentos como un punto por confirmar. Y el alcance solo lo cambia la consultora, con el campo `scope_changes`.
 
@@ -60,19 +64,24 @@ Después escribe tu clave en `ANTHROPIC_API_KEY`, dentro de `.env`. Las demás v
 
 El `.env` nunca entra en git, y si falta la clave del proveedor elegido, el servidor no arranca.
 
-### La interfaz de chat
+### La interfaz
 
 ```bash
 uv run streamlit run streamlit_app.py
 ```
 
-Se abre en <http://localhost:8501>. Pegas la transcripción en el chat y la estimación se va escribiendo en pantalla. Un recuadro de estado dice en qué paso va, y dentro aparece lo que el modelo escribe mientras lo escribe: primero los requisitos que encuentra en la reunión, cada uno con su estado, y después el resumen del proyecto y la propuesta de valor. Entre medio se ven los pasos que hace Python, como el total de horas del catálogo. En alrededor de un minuto, el recuadro se cierra y aparecen dos pestañas: el informe interno y la propuesta para el cliente.
+Se abre en <http://localhost:8501>. Es un formulario guiado, no un chat, y funciona en dos pasos:
 
-Cada mensaje es una estimación nueva, y las anteriores siguen en pantalla hasta que recargas la página, con sus pasos en un desplegable cerrado. Mientras estima, la caja de texto se desactiva.
+1. **Pegas la transcripción y pulsas «Revisar el alcance».** Un recuadro de estado muestra los requisitos que el modelo va encontrando en la reunión, cada uno con su estado. Tarda unos 40 segundos.
+2. **Respondes lo que falta.** Aparecen juntas las preguntas que la reunión dejó abiertas y los datos que faltan, cada una con sus opciones como botones, más «Otra respuesta» y «Todavía no se sabe». Debajo de las de la reunión se ve qué no se estima si quedan sin responder. Respondes lo que sabes y pulsas «Estimar con estas respuestas», o «Estimar sin responder». Si la reunión responde todo, solo aparece el botón «Estimar».
+
+La estimación se va escribiendo en pantalla: el recuadro de estado muestra el resumen del proyecto y la propuesta de valor mientras el modelo los escribe, y los pasos que hace Python, como el total de horas del catálogo. Al terminar aparecen dos pestañas: el informe interno y la propuesta para el cliente. Sin respuestas, la estimación usa el inventario de la revisión y no hace otra llamada; con respuestas, repite el inventario una vez. En la reunión de las canteras, con seis respuestas, todo tardó unos dos minutos.
+
+Cada transcripción es una estimación nueva, y las anteriores siguen en pantalla hasta que recargas la página, con la transcripción, los pasos y las respuestas en desplegables.
 
 El panel lateral muestra lo que recibe el modelo, de solo lectura. Arriba están los tres system prompts (el del inventario, el del plan y el corto que completa las horas que faltan) y las tres estimaciones de referencia, tal como entran al prompt del plan. Salen de las mismas funciones que usa el servicio, así que son exactamente los que se envían. Abajo están las métricas de la última estimación: el modelo y, para cada llamada y en total, los tokens de entrada y de salida y el tiempo, además del costo estimado. Los tokens de entrada incluyen el system prompt que se escribe en la caché del proveedor o se lee de ella, porque Anthropic los cuenta aparte, y sin ellos el inventario parecería tener 1,656 tokens de entrada cuando su system prompt solo ya tiene unos 7,900.
 
-No hace falta arrancar FastAPI. La interfaz llama directamente al mismo servicio que usa la API, así que el system prompt, el catálogo, las referencias y los cálculos son los mismos, y lee la clave del mismo `.env`. También valida la transcripción con las mismas reglas, entre 50 y 200,000 caracteres, y explica los errores en el chat.
+No hace falta arrancar FastAPI. La interfaz llama directamente al mismo servicio que usa la API, así que el system prompt, el catálogo, las referencias y los cálculos son los mismos, y lee la clave del mismo `.env`. También valida la transcripción con las mismas reglas, entre 50 y 200,000 caracteres, y explica los errores en pantalla.
 
 Por seguridad, `.streamlit/config.toml` hace que la interfaz solo responda en tu propio equipo (`localhost`), para que nadie de tu red pueda usarla con tu clave, y apaga las estadísticas de uso de Streamlit.
 
@@ -94,7 +103,17 @@ curl -s http://localhost:8000/health
 python3 -c 'import json; print(json.dumps({"transcription": open("transcripciones/onboarding_seguridad_canteras.txt", encoding="utf-8").read()}))' | curl -s -X POST http://localhost:8000/api/v1/estimate -H "Content-Type: application/json" --data-binary @- -o respuesta.json
 ```
 
-La llamada tarda entre 60 y 90 segundos y cuesta alrededor de 0.01 USD. Si quieres cambiar o aclarar el alcance, agrega `scope_changes` al body. Lo que diga ese campo manda sobre la transcripción:
+La llamada tarda entre 60 y 90 segundos y cuesta alrededor de 0.01 USD.
+
+Para preguntar antes de estimar, como hace la interfaz, primero se piden las preguntas con `POST /api/v1/estimate/questions`, con el mismo body. Hace solo el inventario, en unos 40 segundos. Después, las respuestas van en `answers`, con la pregunta tal como llegó y una de sus opciones o el texto de «Otra respuesta»:
+
+```json
+{"transcription": "...", "answers": [{"question": "¿Quién prepara los contenidos, como textos, videos y cuestionarios?", "answer": "El cliente ya los tiene"}]}
+```
+
+Python escribe las respuestas como cambios de alcance. «Todavía no se sabe» no se escribe, así que esa pregunta sigue por confirmar. La API no guarda estado entre las dos peticiones, así que con respuestas el inventario se repite.
+
+Si quieres cambiar o aclarar el alcance con tus propias palabras, agrega `scope_changes` al body. Lo que diga ese campo manda sobre la transcripción:
 
 ```json
 {"transcription": "...", "scope_changes": "Incluir la producción de los contenidos de la Parte 46 en inglés y español."}
@@ -106,7 +125,7 @@ Para guardar los dos documentos en archivos:
 python3 -c 'import json; r = json.load(open("respuesta.json")); open("informe_interno.md", "w").write(r["estimation"]); open("propuesta.md", "w").write(r["client_proposal"]); print(r["summary"])'
 ```
 
-Si no tienes una API key, en [`ejemplos-de-salida/`](ejemplos-de-salida/) está la salida de una estimación real del 2026-11-29, hecha con el código de esta versión: la respuesta completa, el informe interno y la propuesta. Salió de 17 semanas, 1,856 horas base y 276,224 USD, con solo dos alertas, las dos de esa reunión.
+Si no tienes una API key, en [`ejemplos-de-salida/`](ejemplos-de-salida/) está la salida real de los dos pasos, del 2026-12-02 y con el código de esta versión: las preguntas, la respuesta completa de la estimación con las respuestas, el informe interno y la propuesta. Salió de 17 semanas, 2,099 horas base y 305,556 USD, con tres alertas, todas de esa reunión.
 
 ### Qué recibe y qué devuelve la API
 
@@ -116,8 +135,11 @@ Si no tienes una API key, en [`ejemplos-de-salida/`](ejemplos-de-salida/) está 
 |---|---|
 | `transcription` | La transcripción de la reunión, de 50 a 200,000 caracteres. Es obligatoria |
 | `scope_changes` | Los cambios o aclaraciones de alcance que decide la consultora, hasta 20,000 caracteres. Es opcional y manda sobre la transcripción |
+| `answers` | Las respuestas a las preguntas de `POST /api/v1/estimate/questions`: hasta 40, cada una con `question` y `answer`. Es opcional; Python las escribe como cambios de alcance |
 
-Y devuelve:
+`POST /api/v1/estimate/questions` recibe `transcription` y `scope_changes`, y devuelve `questions`, con `id`, `kind` (`reunion` si la dejó abierta la reunión, `dato` si es un dato que falta), `question`, `options` y `not_estimated_until_answered`, además del modelo, los tokens, el costo y el tiempo de esa llamada.
+
+`POST /api/v1/estimate` devuelve:
 
 | Campo | Qué lleva |
 |---|---|
@@ -133,7 +155,7 @@ Si algo falla, responde con uno de estos códigos:
 
 | Código | Cuándo |
 |---|---|
-| 200 | La estimación se generó |
+| 200 | La estimación o las preguntas se generaron |
 | 422 | La transcripción falta, mide menos de 50 o más de 200,000 caracteres, o no describe un proyecto de software |
 | 500 | La API key no es válida. No se dan más detalles |
 | 501 | El `LLM_PROVIDER` elegido todavía no está implementado |
@@ -162,6 +184,7 @@ estimador-cag/
 │   │   ├── inventory_service.py   # la primera llamada: el inventario de alcance
 │   │   ├── inventory_prompt.py    # el system prompt del inventario: reglas y catálogo, sin horas
 │   │   ├── scope_rules.py         # las reglas de alcance: qué se estima y qué queda por confirmar
+│   │   ├── scope_questions.py     # las preguntas antes de estimar y las respuestas como cambios de alcance
 │   │   ├── catalog_hours.py       # las horas del inventario, calculadas con el catálogo
 │   │   ├── plan_service.py        # la segunda llamada: el plan
 │   │   ├── plan_prompt.py         # el system prompt del plan y el inventario que va en el mensaje
@@ -175,12 +198,14 @@ estimador-cag/
 │   │   └── formatting.py          # el formato de las cifras
 │   └── context/
 │       ├── catalog.py             # el catálogo de componentes: de aquí salen las horas
+│       ├── checklist.py           # la lista de datos que hay que conocer para estimar
 │       ├── examples.py            # las tres estimaciones de referencia (el contexto CAG)
 │       ├── cost_model.py          # los costos por perfil, los gastos generales y la política comercial
 │       └── benchmarks.py          # los datos de QSM y COCOMO, con sus fuentes
 ├── evals/
 │   ├── consistency.py             # el evaluador de consistencia: la misma transcripción varias veces
 │   ├── inventory_consistency.py   # lo mismo para el inventario: componentes y horas del catálogo
+│   ├── respuestas/                # respuestas fijas, para medir como si la consultora respondiera
 │   └── resultados/                # cada tanda medida
 ├── tests/                         # pytest: estructura, cálculos, servicio del modelo, API, evaluadores e interfaz
 ├── transcripciones/               # las transcripciones de prueba
@@ -218,6 +243,27 @@ Lo medí con el evaluador del inventario, con diez inventarios de cada transcrip
 | Horas base, mediana | 1,862 (CV 7 %) | 1,837 (CV 5 %) | 1,734 (CV 8 %) | 1,756 (CV 6 %) |
 
 Ninguna pregunta trae ya una respuesta supuesta, y las horas varían algo menos que antes. En el premezclado, «quién acompaña el piloto» se resolvía unas veces con «la consultora» y otras con «el cliente»; ahora queda por confirmar en las diez. En las diez estimaciones completas de las canteras, la mediana de horas base quedó en 1,829, casi igual que las 1,823 del 28 de noviembre, pero el CV subió del 5 al 9 %. Lo que más mueve las horas es qué preguntas ve el modelo: en una estimación, la duda de si el asistente tiene que funcionar sin conexión lo dejó sin estimar, y bajó a 1,448 horas. Las carpetas son `2026-12-02_193324_alcance-antes-canteras`, `2026-12-02_195750_alcance-preguntas-acotadas-canteras`, `2026-12-02_193537_alcance-antes-premezclado`, `2026-12-02_195950_alcance-preguntas-acotadas-premezclado` y `2026-12-02_200248_estimacion-con-preguntas-acotadas`; las de la primera versión terminan en `alcance-despues-*` y `estimacion-sin-supuestos`.
+
+### Preguntar antes de estimar
+
+En la clase de la sesión 3, el docente propuso un prompt que haga de checklist: que revise qué información falta y se la pregunte al usuario con opciones, en lugar de un chat en el que el usuario tiene que saber redactar. El estimador lo hace con una lista fija de once datos que hay que conocer para estimar cualquier proyecto (`app/context/checklist.py`), como qué sistema de RR. HH. hay que leer, quién prepara los contenidos o quién forma a los usuarios. No es la lista de lo que se construye, que es el catálogo, sino de lo que hay que saber para estimarlo bien, y un dato entra solo si su respuesta cambia las horas, el tamaño de un componente o si algo se estima. La excepción es el plazo, que cambia el cronograma y no las horas: se pregunta cuando la reunión no lo fija, y si el inventario ya lo trae, Python no lo da por faltante.
+
+Cada dato trae su pregunta y sus opciones ya escritas. En el inventario, el modelo solo marca qué datos no responde la reunión, eligiendo de la lista, así que no puede inventar dudas. Hay dos tipos de preguntas, con reglas distintas:
+- **Lo que la reunión dejó abierto** sigue la regla estricta: lo que depende de ello no se estima si nadie lo responde.
+- **Lo que falta de la lista** se pregunta, pero si queda sin responder no saca nada de la estimación: pasa a los puntos por confirmar.
+
+Con las respuestas, Python escribe los cambios de alcance (`app/services/scope_questions.py`) y el inventario se repite una vez. Lo medí con diez estimaciones de las canteras sin responder y diez con unas respuestas fijas (`evals/respuestas/onboarding_seguridad_canteras.txt`), como si la consultora respondiera siempre lo mismo:
+
+| Diez estimaciones de las canteras | Preguntas acotadas, sin la lista | Con la lista, sin responder | Con la lista y respuestas fijas |
+|---|---:|---:|---:|
+| Horas base, mediana | 1,829 (CV 9 %) | 1,817 (CV 5 %) | 2,160 (CV 7 %) |
+| Precio mediano (USD) | 269,221 (CV 11 %) | 266,617 (CV 5 %) | 317,574 (CV 6 %) |
+| Semanas | 17 en las diez | 17 en las diez | 17 en seis; de 18 a 22 en cuatro |
+| Puntos por confirmar por estimación | 3 a 5 | 7 a 11 | 3 a 5 |
+
+La lista devolvió la estabilidad, incluso sin responder: el CV de las horas bajó del 9 al 5 %. Las dudas que el modelo convertía en preguntas estrictas, y que sacaban partes del producto de la estimación, ahora van a la lista, que no saca nada. La lista además es muy estable: en nueve de las diez estimaciones, el modelo marcó los mismos seis datos. El costo es que, sin responder, la propuesta lleva de 7 a 11 puntos por confirmar.
+
+Con las respuestas, no queda ningún dato sin responder y los puntos por confirmar vuelven a 3 a 5. Pero las respuestas suman trabajo: leer el historial de cada persona, que la consultora forme a los usuarios y guardar los certificados. Por eso las horas suben un 19 %, y en cuatro de diez estimaciones el equipo ya no cabe en las 17 semanas. Lo que todavía varía, con un CV del 7 %, son los tamaños S o M que elige el modelo y las horas que pone él, no el alcance. Las carpetas son `2026-12-02_220922_estimacion-sin-respuestas` y `2026-12-02_221401_estimacion-con-respuestas-fijas`. Se midieron con la primera versión de la lista, de diez datos, antes de sumar el plazo; en la reunión de las canteras no cambia nada, porque fija el plazo en cuatro meses.
 
 ## De dónde salen las horas
 
@@ -291,14 +337,14 @@ Con una carpeta, reescribe su informe. Con varias, solo muestra la comparación 
 
 Así cambió la estabilidad con cada versión, siempre con diez estimaciones de la transcripción de las canteras, salvo la línea base, que tiene cinco. El CV, o coeficiente de variación, dice cuánto se alejan las estimaciones de su promedio, en porcentaje: cuanto más bajo, más estable.
 
-| | Una sola llamada | Inventario y catálogo | Con la regla del plazo | Con las referencias del catálogo | Sin suposiciones de alcance |
-|---|---:|---:|---:|---:|---:|
-| Tanda | 24 de noviembre | 24 de noviembre | 25 de noviembre | 28 de noviembre | 2 de diciembre |
-| Horas base, mediana | 1,848 (CV 11 %) | 1,826 (CV 5 %) | 1,792 (CV 6 %) | 1,823 (CV 5 %) | 1,829 (CV 9 %) |
-| Precio mediano (USD) | 278,681 (CV 7 %) | 266,722 (CV 5 %) | 263,044 (CV 6 %) | 272,244 (CV 5 %) | 269,221 (CV 11 %) |
-| Semanas | 16 a 17 (CV 3 %) | 13 a 23 (CV 15 %) | 17 en las diez | 17 en las diez | 17 en las diez |
+| | Una sola llamada | Inventario y catálogo | Con la regla del plazo | Con las referencias del catálogo | Sin suposiciones de alcance | Con la lista de datos |
+|---|---:|---:|---:|---:|---:|---:|
+| Tanda | 24 de noviembre | 24 de noviembre | 25 de noviembre | 28 de noviembre | 2 de diciembre | 2 de diciembre |
+| Horas base, mediana | 1,848 (CV 11 %) | 1,826 (CV 5 %) | 1,792 (CV 6 %) | 1,823 (CV 5 %) | 1,829 (CV 9 %) | 1,817 (CV 5 %) |
+| Precio mediano (USD) | 278,681 (CV 7 %) | 266,722 (CV 5 %) | 263,044 (CV 6 %) | 272,244 (CV 5 %) | 269,221 (CV 11 %) | 266,617 (CV 5 %) |
+| Semanas | 16 a 17 (CV 3 %) | 13 a 23 (CV 15 %) | 17 en las diez | 17 en las diez | 17 en las diez | 17 en las diez |
 
-Cada columna se midió con el código de su día, salvo la del 28 de noviembre, que se recalculó con el código que ya mueve semanas entre etapas. Las carpetas son `2026-11-24_182934_linea-base`, `2026-11-24_222950_estimacion-calibrada`, `2026-11-25_133236_estimacion-con-plazo`, `2026-11-28_211954_estimacion-con-datos-de-qsm` y `2026-12-02_200248_estimacion-con-preguntas-acotadas`. La última se explica en **Cómo se decide el alcance**.
+Cada columna se midió con el código de su día, salvo la del 28 de noviembre, que se recalculó con el código que ya mueve semanas entre etapas. Las carpetas son `2026-11-24_182934_linea-base`, `2026-11-24_222950_estimacion-calibrada`, `2026-11-25_133236_estimacion-con-plazo`, `2026-11-28_211954_estimacion-con-datos-de-qsm`, `2026-12-02_200248_estimacion-con-preguntas-acotadas` y `2026-12-02_220922_estimacion-sin-respuestas`. Las dos últimas se explican en **Cómo se decide el alcance**; las dos del 2 de diciembre son sin responder ninguna pregunta.
 
 La tanda del 28 de noviembre dejó tres hallazgos:
 
@@ -319,12 +365,13 @@ Los tests no usan la clave real ni llaman a la API del proveedor: fijan una clav
 - la forma de la llamada al modelo, su tiempo de espera, el reintento cuando la respuesta deja de llegar y el rechazo de respuestas cortadas, rechazadas o que no cumplen el esquema;
 - `/health`, Swagger, la API, cada código de error, incluido el 504 cuando la respuesta deja de llegar dos veces, y que el servidor no arranque sin la clave;
 - el inventario y las horas del catálogo, la llamada que completa las horas que faltan y el error si siguen faltando, y la unión del inventario con el plan;
+- las preguntas antes de estimar: que el modelo solo pueda marcar datos de la lista, que las preguntas lleven sus opciones y las dos que suma Python, que las respuestas se escriban como cambios de alcance y que sin respuestas no haya otra llamada;
 - las reglas de alcance: que lo que depende de una pregunta no se estime, que el esquema no tenga dónde escribir una suposición, las frases dudosas, el plan que nombra algo por confirmar y que las referencias cumplan las mismas reglas;
 - el plazo: el paso de meses a semanas, el ajuste de las etapas, las semanas que se mueven entre etapas antes de alargar, sin tocar el descubrimiento, y el aviso cuando el equipo no cabe;
 - la comparación con QSM y que las estimaciones de referencia salgan del catálogo sin que Python tenga que alargarlas;
 - los evaluadores de consistencia, con un modelo simulado;
 - el streaming: que el JSON del modelo se pueda leer cortado en cualquier punto, incluso en mitad de una tilde, que los avisos de cada paso lleguen en orden y que el texto vuelva a empezar si la llamada se repite;
-- la interfaz de chat, con `AppTest` de Streamlit y un estimador simulado: el avance mientras el modelo escribe, el panel lateral con los prompts exactos que usa el servicio y las métricas de cada llamada, los dos informes, el historial después de varias estimaciones, que un texto corto no llegue al modelo, el mensaje cuando la transcripción no es un proyecto y que sin clave no se abra el chat.
+- la interfaz, con `AppTest` de Streamlit y servicios simulados: el formulario de preguntas con sus opciones, las respuestas que llegan al estimador, estimar sin responder, el avance mientras el modelo escribe, el panel lateral con los prompts exactos que usa el servicio y las métricas de cada llamada, los dos informes, el historial después de varias estimaciones, que un texto corto no llegue al modelo, el mensaje cuando la transcripción no es un proyecto y que sin clave no se abra la interfaz.
 
 El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en cada push a `mis-entregables` o a una rama `entregable-session-*`. Instala las dependencias exactas de `uv.lock`, pasa los tests y arranca el servidor de verdad para comprobar `/health` y `/docs`.
 
@@ -339,7 +386,8 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 - **El system prompt no lleva dinero.** No tiene tarifas, costos, márgenes ni ubicaciones: el modelo no los necesita, y así no pueden aparecer en la propuesta.
 - **Prompt caching en los dos system prompts.** El proveedor guarda la parte del prompt que se repite (unos 7,900 tokens en el del inventario y 18,500 en el del plan), y las llamadas siguientes pagan esa parte a una décima del precio.
 - **`AsyncAnthropic` con `await`**, la versión asíncrona del cliente, para que FastAPI pueda atender otras peticiones mientras espera al modelo.
-- **La interfaz de chat importa el servicio en vez de llamar a la API.** Basta un `streamlit run`, y el system prompt es el mismo de la API por construcción. Es también lo que pide el ejercicio de la sesión 3: conectar Streamlit sin wrapper, para ver el acoplamiento antes de resolverlo en clase. Como el servicio es asíncrono y Streamlit no, cada estimación corre con `asyncio.run`. La interfaz no tiene lógica de negocio, así que cambiarla por otra solo tocaría `streamlit_app.py`.
+- **La interfaz pregunta en lugar de conversar.** En la clase de la sesión 3, el docente pidió que la herramienta guíe al usuario: con un chat, el usuario tiene que saber cómo hablarle al modelo, y esa responsabilidad no es suya. Por eso la interfaz dejó de ser un chat. Pregunta lo que falta con opciones, y Python convierte las respuestas en cambios de alcance, así que la consultora nunca redacta instrucciones para el modelo. Hay una sola ronda de preguntas, para que no se vuelva un ida y vuelta.
+- **La interfaz importa el servicio en vez de llamar a la API.** Basta un `streamlit run`, y el system prompt es el mismo de la API por construcción. Es también lo que pedía el ejercicio de la sesión 3: conectar Streamlit sin wrapper, para ver el acoplamiento antes de resolverlo en clase. Como el servicio es asíncrono y Streamlit no, cada estimación corre con `asyncio.run`. La interfaz no tiene lógica de negocio, así que cambiarla por otra solo tocaría `streamlit_app.py`.
 - **En el streaming se ve lo que escribe el modelo, pero legible.** El ejercicio pide ver la estimación "escribiéndose" token a token, y el modelo no escribe el informe: devuelve JSON y el informe lo arma Python al final. Mostrar ese JSON sería ilegible, y una tercera llamada para redactar un resumen costaría más tiempo y podría cambiar cifras. Por eso `app/services/progress.py` lee el JSON mientras llega, aunque esté incompleto, y la interfaz muestra los requisitos y la propuesta de valor a medida que el modelo los escribe. Es el texto real del modelo, sin llamadas extra, y deja ver desde el principio cómo leyó el alcance. Los mismos avisos servirán para el endpoint con streaming de la clase. La API y el evaluador no los piden, y su estimación es la misma.
 - **Tres minutos sin datos y la llamada se da por colgada.** El SDK de Anthropic espera 600 segundos sin recibir datos, y en una tanda del evaluador cuatro de diez llamadas tardaron 10 minutos en fallar (`evals/resultados/2026-11-25_131801_estimacion-con-plazo`). Tampoco puede ser un tiempo corto, porque mientras el modelo piensa la API no manda nada: en una estimación medida, ese silencio duró 23 y 25 segundos. Con 180 segundos (`LLM_TIMEOUT_SECONDS`), una llamada colgada falla a los 3 minutos y cabe incluso una respuesta que use pensando los 32,000 tokens de `max_tokens`. Si la respuesta deja de llegar a mitad de camino, el SDK no la repite, así que `llm_service` la repite una vez, y si vuelve a colgarse, la API responde 504. Cada llamada registra cuántas veces se repitió (`retries`).
 - **La configuración se carga tarde.** Importar la app no necesita la clave, pero el servidor no arranca sin ella.
@@ -347,11 +395,12 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 
 ## Limitaciones conocidas
 
-- **La estimación todavía varía.** En la tanda del 2 de diciembre, la misma transcripción dio entre 1,448 y 2,061 horas base (CV del 9 %), frente a 1,640 a 2,200 en la línea base de una sola llamada (CV del 11 %). Desde que el modelo no supone nada, lo que más mueve las horas es qué preguntas ve: lo que depende de una pregunta sale de la estimación. En la tanda del 28 de noviembre, antes de ese cambio, el CV era del 5 %. Lo que todavía cambia es cómo el modelo lee el alcance. La integración con el HRIS es el caso más claro: con el mismo prompt, salió acordada en una de diez estimaciones el 25 de noviembre y en cinco de diez el 28. Los tamaños también varían; por ejemplo, las cuentas y roles salen como S en unas llamadas y como M en otras. Mostrar en el prompt del inventario un ejemplo de cada tamaño por componente no lo mejoró: los tamaños no variaron menos y las horas del catálogo variaron más (`evals/resultados/2026-11-28_190432_inventario-sin-ejemplos-por-tamano` y `2026-11-28_190616_inventario-con-ejemplos-por-tamano`). Y `claude-haiku-5-5` no permite bajar la temperatura, el parámetro que reduce el azar de las respuestas.
+- **La estimación todavía varía.** En la última tanda, sin responder ninguna pregunta, la misma transcripción dio entre 1,745 y 1,988 horas base (CV del 5 %), frente a 1,640 a 2,200 en la línea base de una sola llamada (CV del 11 %). Con las mismas respuestas en las diez, el CV es del 7 %: lo que varía son los tamaños y las horas que pone el modelo. Lo que todavía cambia es cómo el modelo lee el alcance. La integración con el HRIS es el caso más claro: con el mismo prompt, salió acordada en una de diez estimaciones el 25 de noviembre y en cinco de diez el 28. Los tamaños también varían; por ejemplo, las cuentas y roles salen como S en unas llamadas y como M en otras. Mostrar en el prompt del inventario un ejemplo de cada tamaño por componente no lo mejoró: los tamaños no variaron menos y las horas del catálogo variaron más (`evals/resultados/2026-11-28_190432_inventario-sin-ejemplos-por-tamano` y `2026-11-28_190616_inventario-con-ejemplos-por-tamano`). Y `claude-haiku-5-5` no permite bajar la temperatura, el parámetro que reduce el azar de las respuestas.
 - **Mover semanas puede dejar etapas muy cortas.** En una estimación del 28 de noviembre, la etapa de pruebas y lanzamiento quedó en una semana. El informe pide revisarlo, pero no lo corrige.
 - **Un plazo largo estira el cronograma.** Si el cliente da mucho más plazo del que hace falta, el cronograma dura ese plazo con menos horas por semana. El informe lo deja ver en la dedicación media de cada perfil, pero no lo avisa.
 - **Una llamada colgada alarga la espera.** Con el reintento, cada llamada colgada suma 3 minutos, y si se cuelga dos veces seguidas, la API responde 504 a los 6 minutos. El intento cortado no devuelve el uso de tokens, así que su costo no entra en `estimated_cost_usd`.
 - **El reparto entre perfiles es una convención y mueve el precio.** Con la primera versión del catálogo, que daba casi toda la construcción y las pruebas a perfiles full-stack y de QA de Latinoamérica, el precio mediano bajó a 221,882 USD con las mismas horas; con el reparto actual quedó en 266,722 USD. Cambiará cuando la consultora tenga proyectos propios terminados.
 - **Las frases dudosas y los nombres del plan se buscan con listas de palabras.** Una lista no reconoce la duda si cambian las palabras, y puede avisar de más. Por eso solo avisa y no cambia nada. Una lectura por significado, con *embeddings*, queda para las sesiones 7 y 8.
+- **El plan todavía pregunta después de estimar.** Si al plan le falta un dato del cliente, como la distancia a las canteras para los viajes, lo escribe como pregunta, pero eso pasa cuando la estimación ya está hecha: va a los puntos por confirmar y no al formulario. La lista de datos cubre lo que mueve las horas, y esas preguntas del plan no sacan nada de la estimación.
 - **Una persona tiene que revisar la propuesta antes de enviarla**, porque el modelo puede leer mal un dato de la transcripción.
 - **OpenAI está en la configuración, pero no está implementado.** Llega con el wrapper que permite usar varios proveedores.

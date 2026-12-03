@@ -1,0 +1,95 @@
+{
+  "questions": [
+    {
+      "id": "sistema_rrhh",
+      "kind": "dato",
+      "question": "¿Qué sistema de RR. HH. o de nómina usan?",
+      "options": [
+        "Uno con API estándar, como BambooHR, Rippling, Gusto o UKG",
+        "ADP",
+        "Workday o SAP SuccessFactors",
+        "No hay que conectar ninguno",
+        "Otra respuesta",
+        "Todavía no se sabe"
+      ],
+      "not_estimated_until_answered": []
+    },
+    {
+      "id": "datos_rrhh",
+      "kind": "dato",
+      "question": "¿Qué datos hay que leer o escribir en ese sistema?",
+      "options": [
+        "Solo leer los empleados",
+        "Leer los empleados con su historial de altas, bajas y cambios de jefe",
+        "Leer y escribir",
+        "Otra respuesta",
+        "Todavía no se sabe"
+      ],
+      "not_estimated_until_answered": []
+    },
+    {
+      "id": "contenidos",
+      "kind": "dato",
+      "question": "¿Quién prepara los contenidos, como textos, videos y cuestionarios?",
+      "options": [
+        "El cliente ya los tiene",
+        "El cliente los prepara durante el proyecto",
+        "Los produce la consultora",
+        "Un proveedor externo",
+        "Otra respuesta",
+        "Todavía no se sabe"
+      ],
+      "not_estimated_until_answered": []
+    },
+    {
+      "id": "inicio_de_sesion",
+      "kind": "dato",
+      "question": "¿Cómo entran los usuarios?",
+      "options": [
+        "Con la cuenta corporativa, como Microsoft 365 o Google",
+        "Con usuario y contraseña",
+        "Con el teléfono y un código",
+        "Distinto según el tipo de usuario",
+        "Otra respuesta",
+        "Todavía no se sabe"
+      ],
+      "not_estimated_until_answered": []
+    },
+    {
+      "id": "formacion",
+      "kind": "dato",
+      "question": "¿Quién forma a los usuarios y acompaña el lanzamiento?",
+      "options": [
+        "La consultora",
+        "El cliente, con materiales de la consultora",
+        "El cliente, por su cuenta",
+        "Otra respuesta",
+        "Todavía no se sabe"
+      ],
+      "not_estimated_until_answered": []
+    },
+    {
+      "id": "datos_personales",
+      "kind": "dato",
+      "question": "¿Qué datos personales guarda la aplicación?",
+      "options": [
+        "Solo datos de trabajo, como el nombre y el puesto",
+        "También documentos o fotos, como licencias o certificados",
+        "También datos de salud u otros sensibles",
+        "Otra respuesta",
+        "Todavía no se sabe"
+      ],
+      "not_estimated_until_answered": []
+    }
+  ],
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "usage": {
+    "input_tokens": 1656,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 9367,
+    "output_tokens": 8306
+  },
+  "estimated_cost_usd": 0.004412,
+  "latency_ms": 35033
+}

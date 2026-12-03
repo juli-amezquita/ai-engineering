@@ -1,44 +1,44 @@
-# Propuesta: Plataforma de incorporación y formación MSHA para canteras de áridos
+# Propuesta: Plataforma de incorporación y formación MSHA Parte 46 para canteras
 
-**Preparada para:** Productor de áridos del Valle Central de California, con unas 350 personas en nueve canteras y tres plantas de trituración y lavado, que contrata cada año a un número importante de personas, sobre todo entre marzo y junio.
+**Preparada para:** Productor de áridos del Valle Central de California, con unas 350 personas en nueve canteras y tres plantas de trituración y lavado, y con unas 120 contrataciones al año, casi todas entre marzo y junio.
 
 ## 1. Resumen
 
-- **Qué proponemos:** Web instalable en tablets, con funcionamiento sin conexión, asistente de IA y paneles.
-- **Plazo:** 17 semanas, en 5 etapas.
-- **Inversión total:** 269,510 USD, con los gastos reembolsables incluidos.
+- **Qué proponemos:** Plataforma web instalable en tablets y móviles, con asistente de IA sobre documentos propios y paneles de seguimiento.
+- **Plazo:** 17 semanas, en 4 etapas.
+- **Inversión total:** 305,556 USD, con los gastos reembolsables incluidos.
 
 ## 2. Situación actual
 
-Muchas personas nuevas dejan la empresa en sus primeros 90 días, y las entrevistas de salida describen la primera semana como caótica. La formación de la Parte 46 de MSHA se registra en carpetas de papel y en presentaciones, los certificados se firman a mano y se escanean con retraso, y en la última inspección se encontraron registros incompletos en dos canteras. Los supervisores dedican mucho tiempo a comprobar si una persona tiene la formación necesaria antes de dejarla trabajar.
+Buena parte de las personas nuevas se va en los primeros 90 días, y en las entrevistas de salida la primera semana aparece como caótica. La formación MSHA Parte 46 se hace con carpetas de papel y presentaciones en una sala, los certificados se firman a mano y se escanean con retraso, y en la última inspección se encontraron registros incompletos en dos canteras y se recibió una citación. Los supervisores dedican mucho tiempo a comprobar si una persona ya tiene la formación de cada tarea antes de dejarle realizarla.
 
 ## 3. Objetivos
 
-- Ordenar la primera semana de cada persona nueva con una ruta de incorporación clara.
-- Tener un registro completo y actualizado de la formación MSHA de cada persona, listo para una inspección.
-- Avisar a tiempo de los reciclajes anuales que vencen.
-- Saber si la incorporación funciona, con seguimiento a los 30, 60 y 90 días.
+- Que cada persona nueva tenga una incorporación ordenada y completa desde el primer día.
+- Mantener al día la formación MSHA Parte 46 de toda la plantilla, con registros completos y listos para una inspección.
+- Reducir la rotación en los primeros 90 días y saber qué cantera o supervisor la explica.
+- Que los supervisores dediquen menos tiempo a comprobar formación y más a supervisar el trabajo.
 
 ## 4. Solución propuesta
 
-Una web instalable para tablets, en inglés y español, que guía a la persona nueva por los módulos de la Parte 46 de MSHA con videos cortos y cuestionarios. El supervisor registra en la tablet la formación de cada tarea y firma ahí mismo, y el certificado 5000-23 se genera y se guarda solo. La aplicación funciona sin conexión en las canteras con poca cobertura y se sincroniza al recuperarla. Un asistente responde preguntas de seguridad y procedimientos solo a partir de los manuales del cliente, cita la fuente y remite al supervisor cuando no hay respuesta. El gerente de EHS dispone de un panel por cantera con el estado de la formación, y RR. HH. puede seguir la incorporación a 30, 60 y 90 días.
+Una plataforma web instalable en tablets, en inglés y español, donde la persona nueva hace los módulos de la Parte 46 con videos cortos y cuestionarios, incluida la formación previa al trabajo, la formación por tarea y el reciclaje anual de 8 horas. El supervisor marca en la tablet la formación de cada tarea y firma en pantalla, y el certificado 5000-23 se genera y se guarda solo. Un asistente responde con los manuales y procedimientos de seguridad, cita de qué documento sale cada respuesta y deriva al supervisor cuando no encuentra respuesta. El gerente de EHS tiene un panel por cantera, y RR. HH. recibe encuestas de seguimiento a 30, 60 y 90 días cruzadas con la rotación. La plataforma funciona sin conexión en las casetas y se sincroniza al recuperar la cobertura.
 
 ## 5. Beneficios
 
-- Una primera semana ordenada para cada persona nueva, con la formación en su idioma.
-- Registros de formación completos y consultables al momento, sin buscar papeles.
-- Menos tiempo de los supervisores dedicado a comprobar formaciones.
-- Respuestas de seguridad con la fuente citada, y derivación al supervisor cuando no hay respuesta en los manuales.
+- Cada persona nueva conoce las reglas de su cantera antes de empezar a trabajar.
+- Registros de formación completos y certificados generados al momento, listos para una inspección.
+- Los supervisores comprueban la formación de una persona en la tablet, sin buscar papeles.
+- Un aviso antes de que venza el reciclaje anual de cada persona.
+- Datos de rotación por cantera y por supervisor para orientar la incorporación.
 
 ## 6. Cronograma de implementación
 
 | Etapa | Semanas | Duración | Entregables | Cronograma |
 |---|---|---|---|---|
-| 1. Descubrimiento y diseño | 1-3 | 3 semanas | Mapa de la incorporación y de la formación MSHA en cada cantera y planta<br>Diseño de la interfaz para tablet y de los paneles<br>Inventario de los manuales de seguridad y procedimientos que alimentan el asistente | `███··············` |
-| 2. Construcción de la app y de la formación | 4-10 | 7 semanas | Módulos de la Parte 46 de MSHA con videos y cuestionarios, en inglés y español<br>Registro de formación por tarea y firma del supervisor, también sin conexión<br>Certificado 5000-23 generado y guardado automáticamente<br>Roles para la persona nueva, el supervisor, el gerente de EHS y RR. HH. | `···███████·······` |
-| 3. Asistente y paneles | 11-13 | 3 semanas | Asistente con los manuales, con la fuente citada y derivación al supervisor<br>Panel por cantera para el gerente de EHS<br>Avisos antes del vencimiento del reciclaje anual de cada persona | `··········███····` |
-| 4. Piloto en dos canteras | 14-15 | 2 semanas | Incorporación probada en dos canteras con personas nuevas reales<br>Encuesta de seguimiento a 30, 60 y 90 días en marcha<br>Ajustes a partir de lo aprendido en el piloto | `·············██··` |
-| 5. Despliegue y acompañamiento | 16-17 | 2 semanas | Preparación del despliegue a las demás canteras y plantas<br>Formación de usuarios y supervisores<br>Cruce de la encuesta con la rotación por cantera y por supervisor<br>Acompañamiento después del lanzamiento | `···············██` |
+| 1. Descubrimiento y diseño | 1-3 | 3 semanas | Inventario de los 40 documentos de seguridad y del material de formación, con su formato y su idioma<br>Diseño de la interfaz para la persona nueva, el supervisor, el gerente de EHS y el superintendente<br>Primeros prototipos de la tablet, del panel por cantera y del asistente | `███··············` |
+| 2. Formación, firmas y tablet sin conexión | 4-8 | 5 semanas | Módulos de la Parte 46 con videos, cuestionarios y seguimiento de avance, en inglés y español<br>Marcado de la formación por tarea y firma del supervisor en pantalla<br>Certificado 5000-23 generado y guardado, y aviso del reciclaje anual<br>Uso sin conexión en las tablets, con sincronización al recuperar la cobertura | `···█████·········` |
+| 3. Asistente, paneles y seguimiento | 9-15 | 7 semanas | Asistente que responde con los manuales, cita la fuente y deriva al supervisor<br>Panel por cantera para el gerente de EHS<br>Encuesta de seguimiento a 30, 60 y 90 días y análisis de rotación por cantera y por supervisor | `········███████··` |
+| 4. Piloto en dos canteras y lanzamiento | 16-17 | 2 semanas | Piloto en dos canteras con formación a usuarios y acompañamiento<br>Ajustes a partir de lo aprendido en el piloto<br>Plataforma lista para el despliegue en la temporada de contratación | `···············██` |
 
 ## 7. Inversión
 
@@ -46,43 +46,42 @@ Una web instalable para tablets, en inglés y español, que guía a la persona n
 
 | Actividad | Horas | Tarifa (USD/h) | Importe (USD) |
 |---|---|---|---|
-| Gestión de proyecto | 125 | 156.97 | 19,621 |
-| Consultoría de RR. HH. | 113 | 141.02 | 15,935 |
-| Liderazgo técnico | 216 | 233.24 | 50,380 |
-| Backend | 336 | 100.77 | 33,859 |
-| Ingeniería de datos | 116 | 151.15 | 17,533 |
-| Ciencia de datos | 8 | 89.60 | 717 |
-| IA / ML | 111 | 197.65 | 21,939 |
-| DevOps | 83 | 120.14 | 9,972 |
-| Diseño UX/UI | 242 | 28.62 | 6,926 |
-| Frontend | 279 | 35.77 | 9,980 |
-| QA | 195 | 30.41 | 5,930 |
-| Gastos generales del proyecto | | | 73,496 |
-| **Total honorarios** | **1,824** | | **266,288** |
+| Gestión de proyecto | 139 | 156.73 | 21,785 |
+| Consultoría de RR. HH. | 110 | 140.81 | 15,489 |
+| Liderazgo técnico | 239 | 232.88 | 55,658 |
+| Backend | 485 | 100.61 | 48,796 |
+| Ingeniería de datos | 116 | 150.92 | 17,507 |
+| Ciencia de datos | 20 | 89.47 | 1,789 |
+| IA / ML | 111 | 197.36 | 21,907 |
+| DevOps | 94 | 119.96 | 11,276 |
+| Diseño UX/UI | 252 | 28.58 | 7,202 |
+| Frontend | 329 | 35.72 | 11,752 |
+| QA | 204 | 30.36 | 6,193 |
+| Gastos generales del proyecto | | | 83,622 |
+| **Total honorarios** | **2,099** | | **302,976** |
 
 ### Gastos reembolsables, facturados a coste
 
 | Gasto | Importe (USD) |
 |---|---|
-| Viajes a las canteras y plantas para el descubrimiento y el piloto: 3 viajes de 240 millas a la tarifa del IRS | 522 |
+| Viajes a las canteras de descubrimiento y del piloto: 4 viajes de 200 millas a la tarifa del IRS | 580 |
 | API de modelos de lenguaje y embeddings durante el desarrollo y la evaluación del asistente | 400 |
 | Entornos de desarrollo y pruebas en la nube | 1,600 |
-| Tablets resistentes de prueba para el piloto | 700 |
-| **Total gastos reembolsables** | **3,222** |
+| **Total gastos reembolsables** | **2,580** |
 
 ### Inversión total
 
-Honorarios 266,288 USD + gastos reembolsables 3,222 USD = **269,510 USD**
+Honorarios 302,976 USD + gastos reembolsables 2,580 USD = **305,556 USD**
 
 ## 8. Forma de pago
 
 | Hito | Momento | % de los honorarios | Importe (USD) |
 |---|---|---|---|
-| 1 | A la firma del contrato | 25 % | 66,572 |
-| 2 | Al terminar la etapa 1, «Descubrimiento y diseño» (semana 3) | 25 % | 66,572 |
-| 3 | Al terminar la etapa 2, «Construcción de la app y de la formación» (semana 10) | 25 % | 66,572 |
-| 4 | Al cierre del proyecto (semana 17) | 25 % | 66,572 |
-| **Total** | | **100 %** | **266,288** |
+| 1 | A la firma del contrato | 25 % | 75,744 |
+| 2 | Al terminar la etapa 1, «Descubrimiento y diseño» (semana 3) | 25 % | 75,744 |
+| 3 | Al terminar la etapa 3, «Asistente, paneles y seguimiento» (semana 15) | 25 % | 75,744 |
+| 4 | Al cierre del proyecto (semana 17) | 25 % | 75,744 |
+| **Total** | | **100 %** | **302,976** |
 
 Los gastos reembolsables se facturan a coste al final de cada mes, con sus comprobantes.
 
@@ -90,22 +89,26 @@ Los gastos reembolsables se facturan a coste al final de cada mes, con sus compr
 
 - El soporte y el mantenimiento después del acompañamiento que sigue al lanzamiento, que se presupuestan aparte.
 - El consumo de la API del modelo de lenguaje y de la nube en producción.
-- La revisión jurídica o técnica de los manuales y de los contenidos de formación, que es responsabilidad del cliente.
+- Las licencias de Microsoft 365 y del sistema de RR. HH. del cliente.
 
 ## 10. Puntos por confirmar
 
 Estos puntos quedaron sin decidir en la reunión o faltan datos para cerrarlos. Lo que depende de ellos no está incluido en esta propuesta: cuando se confirmen, se actualizan el alcance, el cronograma y la inversión.
 
-- ¿En qué dos de las nueve canteras se hace el piloto? Opciones: dos canteras a elegir por el cliente; otra configuración de piloto.
-- Formación en riesgos del lugar para los contratistas que entran a las canteras: se mencionó como deseable, sin decidirlo.
+- Formación de riesgos del lugar para contratistas que entran a las canteras: se mencionó como deseable, sin decidirlo.
+- ¿En qué fecha empieza la temporada de contratación de marzo, para fijar el piloto en dos canteras?
+- ¿Qué dos canteras entran en el piloto y qué personas de cada una lo acompañarán?
+- ¿Qué persona de su equipo aprueba los contenidos de formación y las respuestas del asistente antes de publicarlos?
 
 ## 11. Supuestos y condiciones
 
-- La formación sigue la Parte 46 de MSHA tal como la describe el cliente: 24 horas para cada minero nuevo, 8 de ellas antes de empezar a trabajar, formación en cada tarea antes de hacerla y reciclaje anual de 8 horas.
-- El asistente responde solo a partir de los manuales y procedimientos que entregue el cliente, cita la fuente y deriva al supervisor cuando no hay respuesta. No sustituye al supervisor ni a los procedimientos de MSHA.
-- Las canteras tienen tablets en las casetas de los supervisores con cobertura irregular, por lo que la aplicación debe funcionar sin conexión.
-- Alrededor del 40 % de la plantilla de cantera prefiere el español, así que la aplicación se ofrece en inglés y español.
-- Los datos de los empleados están protegidos por la CCPA/CPRA, que en California también cubre a los trabajadores, y se tratan con acceso por rol.
+- El cliente prepara los contenidos durante el proyecto: textos, videos y cuestionarios de la formación, y los documentos de seguridad y procedimientos que alimentan el asistente.
+- La oficina entra con Microsoft 365 y las personas nuevas entran con un código en la tablet.
+- La consultora forma a los usuarios y acompaña el lanzamiento.
+- El sistema de RR. HH. del cliente tiene una API estándar desde la que se leen los empleados con su historial de altas, bajas y cambios de jefe.
+- La aplicación guarda datos personales, también documentos o fotos como licencias o certificados. Según la CCPA/CPRA, que en California también protege a los empleados, cada persona ve y corrige sus propios datos y el acceso se limita por rol.
+- El asistente no sustituye la formación ni la decisión del supervisor: cuando no hay respuesta en los manuales, deriva a la persona a su supervisor.
+- El piloto se hace en dos canteras antes de la próxima temporada de contratación, y el despliegue se hace después del piloto.
 - La empresa no tiene sindicato.
 
 ## 12. Validez

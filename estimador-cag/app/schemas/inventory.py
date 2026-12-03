@@ -9,7 +9,9 @@ semanas es aritmética, y la hace Python.
 
 Lo que la reunión deja sin responder va en las preguntas por confirmar, sin ninguna opción supuesta:
 el esquema no tiene dónde escribir una suposición. Cada requisito dice de qué preguntas depende, y
-Python no estima lo que depende de una (app/services/scope_rules.py).
+Python no estima lo que depende de una (app/services/scope_rules.py). Aparte, el modelo marca qué
+datos de la lista de app/context/checklist.py no responde la reunión: elige de una lista cerrada,
+así que no puede inventar datos que falten.
 """
 
 from typing import Literal
@@ -17,11 +19,13 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.context.catalog import COMPONENTS, CUSTOM, PRODUCT_TYPES
+from app.context.checklist import CHECKLIST
 from app.context.cost_model import DAYS_PER_MONTH
 from app.schemas.draft import RoleHours
 
 ComponentId = Literal[tuple([*COMPONENTS, CUSTOM])]  # type: ignore[valid-type]
 ProductTypeId = Literal[tuple(PRODUCT_TYPES)]  # type: ignore[valid-type]
+DataPointId = Literal[tuple(CHECKLIST)]  # type: ignore[valid-type]
 Status = Literal["acordado", "opcional", "condicionado", "excluido"]
 
 
@@ -115,6 +119,9 @@ class ScopeInventory(BaseModel):
         )
     )
     requirements: list[Requirement] = Field(description="Todos los requisitos, en cualquier estado")
+    missing_data: list[DataPointId] = Field(
+        description="Los datos de la lista que la reunión no responde, según las reglas de datos; lista vacía si los responde todos"
+    )
     deadline: Deadline | None = Field(
         description="El plazo que pidió el cliente para tener el producto, según las reglas de plazo; null si no fija ninguno"
     )

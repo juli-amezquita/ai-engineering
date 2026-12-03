@@ -1,0 +1,13 @@
+{
+  "label": "estimacion-sin-respuestas",
+  "pipeline": "inventario",
+  "transcription": "transcripciones/onboarding_seguridad_canteras.txt",
+  "transcription_fingerprint": "402c1ff99f4f",
+  "scope_changes_fingerprint": null,
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "system_prompt_fingerprint": "59bb5d1f650c",
+  "git_commit": "1c3de36 con cambios sin commit en app/",
+  "runs": 10,
+  "started_at": "2026-12-02T22:09:22"
+}

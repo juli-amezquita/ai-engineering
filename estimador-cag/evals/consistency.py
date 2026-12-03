@@ -426,6 +426,7 @@ def upgrade_inventory(saved: dict) -> dict:
     upgraded["requirements"] = [
         {"depends_on": [], **requirement} for requirement in upgraded.get("requirements") or []
     ]
+    upgraded.setdefault("missing_data", [])  # los inventarios de antes de la lista de datos no la traen
     return upgraded
 
 

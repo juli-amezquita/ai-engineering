@@ -9,11 +9,13 @@ from pydantic import ValidationError
 from app.config import get_settings
 from app.context.examples import ESTIMATION_EXAMPLES
 from app.main import app
-from app.routers.estimations import get_estimator
+from app.routers.estimations import get_estimator, get_reviewer
 from app.schemas.estimation import EXAMPLE_TRANSCRIPTION
-from app.services.estimation_service import estimate_from_draft
+from app.services.estimation_service import ScopeReview, estimate_from_draft
+from app.services.inventory_service import InventoryResult
 from app.services.llm_service import CallUsage, DraftResult, EstimationError
 from app.services.planning import InvalidDraftError, NotASoftwareProjectError
+from app.services.scope_questions import ANSWERS_HEADER, scope_questions
 
 from .conftest import model_response
 from .test_inventory import SAMPLE
@@ -52,7 +54,7 @@ def test_swagger_and_routes(client):
     assert root.status_code == 307 and root.headers["location"] == "/docs"
     schema = client.get("/openapi.json").json()
     assert schema["info"]["title"] == "Estimador de proyectos de software (CAG)"
-    assert set(schema["paths"]) == {"/api/v1/estimate", "/health"}
+    assert set(schema["paths"]) == {"/api/v1/estimate", "/api/v1/estimate/questions", "/health"}
 
 
 def test_estimate_returns_both_reports(client):
@@ -176,3 +178,62 @@ def test_scope_changes_reach_the_estimator(client, scope_changes, expected):
     assert received["scope_changes"] == expected
     if expected:
         assert "Cambios de alcance indicados por la consultora" in response.json()["estimation"]
+
+
+def test_questions_come_before_the_estimate(client):
+    """La revisión devuelve lo que la reunión dejó abierto y los datos que faltan, con sus opciones."""
+    with_missing = SAMPLE.model_copy(update={"missing_data": ["contenidos"]})
+    calls = (CallUsage("claude-haiku-5-5", 1_656, 0, 7_938, 9_013, 38_136, label="Inventario"),)
+    received = {}
+
+    async def reviewer(transcription, scope_changes=None):
+        received["transcription"] = transcription
+        inventory = InventoryResult(with_missing, calls)
+        return ScopeReview(inventory, tuple(scope_questions(with_missing)))
+
+    app.dependency_overrides[get_reviewer] = lambda: reviewer
+    response = client.post("/api/v1/estimate/questions", json=BODY)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert received["transcription"] == EXAMPLE_TRANSCRIPTION
+    meeting, missing = data["questions"]
+    assert meeting["id"] == "pregunta-1" and meeting["kind"] == "reunion"
+    assert meeting["options"] == ["Solo los empleados", "También el historial de puestos", "Otra respuesta",
+                                  "Todavía no se sabe"]
+    assert missing["id"] == "contenidos" and missing["kind"] == "dato"
+    assert missing["not_estimated_until_answered"] == []
+    assert data["usage"]["cache_read_input_tokens"] == 7_938 and data["latency_ms"] == 38_136
+    assert data["model"] == "claude-haiku-5-5" and data["provider"] == "anthropic"
+
+
+def test_questions_endpoint_maps_errors(client):
+    async def not_software(transcription, scope_changes=None):
+        raise NotASoftwareProjectError("Es una reunión de presupuesto anual.")
+
+    app.dependency_overrides[get_reviewer] = lambda: not_software
+    response = client.post("/api/v1/estimate/questions", json=BODY)
+    assert response.status_code == 422 and "presupuesto anual" in response.json()["detail"]
+
+
+def test_answers_become_scope_changes(client):
+    """Python escribe las respuestas como cambios de alcance; «todavía no se sabe» no cuenta."""
+    received = {}
+    draft = ESTIMATION_EXAMPLES[0].draft
+
+    async def estimator(transcription, scope_changes=None):
+        received["scope_changes"] = scope_changes
+        llm = DraftResult(draft, "anthropic", (CallUsage("claude-haiku-5-5", 1, 0, 0, 1, 1),), scope_changes)
+        return estimate_from_draft(llm)
+
+    use_estimator(estimator)
+    answers = [
+        {"question": "¿Quién prepara los contenidos?", "answer": "El cliente ya los tiene"},
+        {"question": "¿Cómo entran los usuarios?", "answer": "Todavía no se sabe"},
+    ]
+    body = {**BODY, "scope_changes": "Sin la conexión con el despacho.", "answers": answers}
+    response = client.post(URL, json=body)
+    assert response.status_code == 200, response.text
+    assert received["scope_changes"] == (
+        f"Sin la conexión con el despacho.\n\n{ANSWERS_HEADER}\n"
+        "- ¿Quién prepara los contenidos? Respuesta: El cliente ya los tiene."
+    )

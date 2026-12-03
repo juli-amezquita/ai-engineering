@@ -97,6 +97,7 @@ def _inventory(
         platform_reason=platform_reason,
         open_questions=open_questions,
         requirements=requirements,
+        missing_data=[],
         deadline=None,
     )
 

@@ -1,0 +1,8 @@
+Respuestas de la consultora antes de estimar:
+- ¿Qué sistema de RR. HH. o de nómina usan? Respuesta: Uno con API estándar, como BambooHR, Rippling, Gusto o UKG.
+- ¿Qué datos hay que leer o escribir en ese sistema? Respuesta: Leer los empleados con su historial de altas, bajas y cambios de jefe.
+- ¿Quién prepara los contenidos, como textos, videos y cuestionarios? Respuesta: El cliente los prepara durante el proyecto.
+- ¿Cómo entran los usuarios? Respuesta: La oficina entra con Microsoft 365 y las personas nuevas con un código en la tablet.
+- ¿Cómo se pone en marcha? Respuesta: Un piloto en dos canteras y después las otras siete.
+- ¿Quién forma a los usuarios y acompaña el lanzamiento? Respuesta: La consultora.
+- ¿Qué datos personales guarda la aplicación? Respuesta: También documentos o fotos, como licencias o certificados.
