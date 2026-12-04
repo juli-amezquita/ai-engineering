@@ -14,7 +14,6 @@ from app.services.plan_prompt import build_plan_message, format_plan_example, wo
 from app.services.plan_service import (
     assemble_draft,
     generate_draft_from_inventory,
-    get_plan_format,
     get_plan_prompt,
 )
 from app.services.planning import (
@@ -23,7 +22,7 @@ from app.services.planning import (
     build_plan,
 )
 
-from .conftest import model_response
+from .conftest import claude_schema, model_response, user_text
 from .test_inventory import SAMPLE, inventory, requirement
 
 
@@ -74,7 +73,7 @@ def test_examples_look_like_a_real_call(example):
 
 
 def test_schema_has_no_hours():
-    schema = get_plan_format()["schema"]
+    schema = claude_schema(PlanDraft)
     assert "assignments" in schema["properties"] and "tasks" not in schema["properties"]
     assert "hours" not in str(schema["$defs"]["WorkAssignment"])
 
@@ -200,10 +199,10 @@ def test_generate_draft_from_inventory(fake_anthropic):
     result = asyncio.run(generate_draft_from_inventory("Transcripción de prueba"))
     inventory_call, plan_call = messages.calls
     assert plan_call["system"][0]["text"] == get_plan_prompt()
-    assert plan_call["system"][0]["cache_control"] == {"type": "ephemeral"}
-    assert plan_call["output_config"]["format"] == get_plan_format()
-    assert "<inventario>" in plan_call["messages"][0]["content"]
-    assert "<inventario>" not in inventory_call["messages"][0]["content"]
+    assert plan_call["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "5m"}
+    assert plan_call["output_config"]["format"] == {"type": "json_schema", "schema": claude_schema(PlanDraft)}
+    assert "<inventario>" in user_text(plan_call)
+    assert "<inventario>" not in user_text(inventory_call)
     assert result.inventory == SAMPLE and len(result.calls) == 2
     assert result.estimated_cost_usd == pytest.approx(2 * result.calls[0].estimated_cost_usd)
 
@@ -218,7 +217,7 @@ def test_missing_hours_are_completed_before_the_plan(fake_anthropic):
     )
     result = asyncio.run(generate_draft_from_inventory("Transcripción de prueba"))
     assert len(messages.calls) == len(result.calls) == 3
-    assert "5. Encuestas a empleados (S): Requisito de encuestas: 25 h" in messages.calls[2]["messages"][0]["content"]
+    assert "5. Encuestas a empleados (S): Requisito de encuestas: 25 h" in user_text(messages.calls[2])
     assert result.inventory.requirements[1].custom_hours[0].hours == 25
 
 

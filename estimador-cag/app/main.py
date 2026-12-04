@@ -4,7 +4,8 @@ Arranque: `uv run uvicorn app.main:app --reload`, con Swagger en /docs y ReDoc e
 
 Decisiones:
 - La configuración se carga al arrancar (lifespan), no en la primera petición: si falta la API
-  key del proveedor elegido, el servidor no arranca, como promete config.py.
+  key del modelo principal, el servidor no arranca, como promete config.py. Sin la del respaldo,
+  arranca sin respaldo y lo avisa en el log.
 - Importar este módulo no carga la configuración, así que los tests pueden crear la app sin
   API key mientras no la arranquen.
 - LOG_LEVEL se aplica a los logs de la aplicación (`app.*`). Las librerías solo muestran
@@ -60,11 +61,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     logging.getLogger("app").setLevel(settings.LOG_LEVEL)
     logger.info(
-        "Estimador listo: entorno=%s proveedor=%s modelo=%s",
+        "Estimador listo: entorno=%s proveedor=%s modelo=%s respaldo=%s",
         settings.APP_ENV,
-        settings.LLM_PROVIDER,
+        settings.provider,
         settings.LLM_MODEL,
+        settings.fallback_model or "ninguno",
     )
+    if settings.fallback_model is None:
+        logger.warning("Sin modelo de respaldo: si %s falla, la estimación falla", settings.LLM_MODEL)
     yield
 
 
@@ -85,8 +89,9 @@ async def health() -> HealthResponse:
         status="ok",
         version=APP_VERSION,
         environment=settings.APP_ENV,
-        provider=settings.LLM_PROVIDER,
+        provider=settings.provider,
         model=settings.LLM_MODEL,
+        fallback_model=settings.fallback_model,
     )
 
 

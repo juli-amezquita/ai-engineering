@@ -7,7 +7,8 @@ import pytest
 from app.context.checklist import CHECKLIST
 from app.services.catalog_hours import inventory_hours
 from app.services.estimation_service import estimate, review_scope
-from app.services.inventory_service import get_inventory_format, get_inventory_prompt
+from app.schemas.inventory import ScopeInventory
+from app.services.inventory_service import get_inventory_prompt
 from app.services.plan_prompt import build_plan_message
 from app.services.planning import NotASoftwareProjectError
 from app.services.scope_questions import (
@@ -23,7 +24,7 @@ from app.services.scope_questions import (
 )
 from app.services.scope_rules import pending_points
 
-from .conftest import model_response
+from .conftest import claude_schema, model_response, user_text
 from .test_inventory import HRIS_QUESTION, SAMPLE, inventory, requirement
 from .test_plan import PLAN
 
@@ -49,7 +50,7 @@ def test_the_list_has_eleven_closed_data_points():
 
 
 def test_the_model_can_only_mark_data_from_the_list():
-    schema = get_inventory_format()["schema"]
+    schema = claude_schema(ScopeInventory)
     items = schema["properties"]["missing_data"]["items"]
     assert items["enum"] == list(CHECKLIST)
     prompt = get_inventory_prompt()
@@ -158,7 +159,7 @@ def test_with_answers_the_inventory_is_repeated_once(fake_anthropic):
     answers = [ScopeAnswer(HRIS_QUESTION.question, "Solo los empleados")]
     result = asyncio.run(estimate("Transcripción de prueba", review=review, answers=answers))
     assert len(messages.calls) == 3
-    second_inventory = messages.calls[1]["messages"][0]["content"]
+    second_inventory = user_text(messages.calls[1])
     assert "<cambios_de_alcance>\nRespuestas de la consultora antes de estimar:\n" in second_inventory
     assert "Respuesta: Solo los empleados." in second_inventory
     # las tres llamadas cuentan en el costo

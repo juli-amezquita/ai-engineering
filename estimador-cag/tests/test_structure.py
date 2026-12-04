@@ -23,6 +23,9 @@ REQUIRED = [
     "app/routers/estimations.py",
     "app/services/__init__.py",
     "app/services/llm_service.py",
+    "app/services/llm_port.py",
+    "app/adapters/__init__.py",
+    "app/adapters/pydantic_ai_llm.py",
     "app/services/prompt_builder.py",
     "app/context/__init__.py",
     "app/context/examples.py",
@@ -31,8 +34,8 @@ REQUIRED = [
 ]
 
 ENV_VARIABLES = [
-    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER", "LLM_MODEL", "LLM_TIMEOUT_SECONDS",
-    "APP_ENV", "LOG_LEVEL",
+    "LLM_MODEL", "LLM_FALLBACK_MODEL", "LLM_TIMEOUT_SECONDS", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
+    "USE_VERTEX_AI", "GCP_PROJECT_ID", "GCP_LOCATION", "APP_ENV", "LOG_LEVEL",
 ]
 
 
@@ -63,9 +66,24 @@ def test_env_example_lists_every_variable_without_values():
 
 
 def test_no_api_key_in_the_code():
-    pattern = re.compile(r"sk-(ant-)?[A-Za-z0-9_-]{20,}")
+    pattern = re.compile(r"sk-(ant-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}")  # Anthropic y Google
     for path in (ROOT / "app").rglob("*.py"):
         assert not pattern.search(path.read_text(encoding="utf-8")), f"posible clave en {path}"
+
+
+ADAPTER = ROOT / "app" / "adapters" / "pydantic_ai_llm.py"
+SDK_IMPORT = re.compile(r"^\s*(import|from)\s+(anthropic|google|pydantic_ai|httpx2)\b", re.MULTILINE)
+
+
+def test_only_the_adapter_imports_the_sdks():
+    """Detrás del puerto: si mañana cambia el proveedor o la librería, solo cambia el adaptador."""
+    files = [*(ROOT / "app").rglob("*.py"), *(ROOT / "evals").rglob("*.py"), ROOT / "streamlit_app.py"]
+    offenders = [
+        str(path.relative_to(ROOT)) for path in files
+        if path != ADAPTER and SDK_IMPORT.search(path.read_text(encoding="utf-8"))
+    ]
+    assert offenders == []
+    assert SDK_IMPORT.search(ADAPTER.read_text(encoding="utf-8"))
 
 
 def test_importing_the_app_does_not_need_an_api_key():

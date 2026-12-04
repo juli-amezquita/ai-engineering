@@ -38,6 +38,7 @@ Tres principios de alcance guían todo el recorrido. Solo se estima lo que la re
 
 - Git, Python 3.11 y [uv](https://docs.astral.sh/uv/), el gestor de dependencias del proyecto.
 - Una API key de Anthropic.
+- Si quieres el respaldo, una API key de Gemini, creada en Google AI Studio en un proyecto con facturación. El nivel gratuito usa los datos para mejorar los productos de Google, y las transcripciones traen datos de empleados.
 
 ### Instalación
 
@@ -50,19 +51,21 @@ uv sync
 cp .env.example .env
 ```
 
-Después escribe tu clave en `ANTHROPIC_API_KEY`, dentro de `.env`. Las demás variables ya tienen un valor por defecto:
+Después escribe tu clave en `ANTHROPIC_API_KEY`, dentro de `.env`, y la de Gemini en `GEMINI_API_KEY` si quieres el respaldo. Las demás variables ya tienen un valor por defecto:
 
 | Variable | Por defecto | Para qué sirve |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Obligatoria si usas Anthropic | La clave del proveedor |
-| `OPENAI_API_KEY` | Vacía | Está declarada, pero OpenAI todavía no está implementado |
-| `LLM_PROVIDER` | `anthropic` | El proveedor: `anthropic` u `openai` |
-| `LLM_MODEL` | `claude-haiku-5-5` | El modelo |
-| `LLM_TIMEOUT_SECONDS` | `180` | Cuántos segundos sin recibir datos del proveedor se esperan antes de dar la llamada por colgada y responder 504 |
+| `LLM_MODEL` | `claude-haiku-5-5` | El modelo principal. El proveedor sale del nombre: `claude-*` es Anthropic y `gemini-*` es Google |
+| `LLM_FALLBACK_MODEL` | `gemini-4-hydrogen` | El respaldo, que responde si el principal falla. Solo se activa si tiene su clave, y con `none` se apaga |
+| `ANTHROPIC_API_KEY` | Obligatoria con un modelo `claude-*` | La clave de Anthropic |
+| `GEMINI_API_KEY` | Vacía | La clave de Gemini. Sin ella no hay respaldo |
+| `LLM_TIMEOUT_SECONDS` | `180` | Cuántos segundos sin recibir datos del proveedor se esperan antes de dar la llamada por colgada |
+| `USE_VERTEX_AI` | `false` | Con `true`, los dos modelos se piden a través de Vertex AI, con las credenciales de Google Cloud de la máquina en lugar de las claves |
+| `GCP_PROJECT_ID`, `GCP_LOCATION` | Vacías | El proyecto y la región de Google Cloud, obligatorios con Vertex AI |
 | `APP_ENV` | `development` | El entorno: `development`, `staging` o `production` |
 | `LOG_LEVEL` | `DEBUG` | Cuánto detalle muestran los logs de la aplicación |
 
-El `.env` nunca entra en git, y si falta la clave del proveedor elegido, el servidor no arranca.
+El `.env` nunca entra en git. Si falta la clave del modelo principal, el servidor no arranca; si falta la del respaldo, arranca sin respaldo y lo avisa en el log.
 
 ### La interfaz
 
@@ -158,10 +161,11 @@ Si algo falla, responde con uno de estos códigos:
 | 200 | La estimación o las preguntas se generaron |
 | 422 | La transcripción falta, mide menos de 50 o más de 200,000 caracteres, o no describe un proyecto de software |
 | 500 | La API key no es válida. No se dan más detalles |
-| 501 | El `LLM_PROVIDER` elegido todavía no está implementado |
-| 502 | El modelo devolvió algo que no sirve como estimación, o el proveedor respondió con un error |
-| 503 | El proveedor está saturado o no hay conexión |
+| 502 | El modelo devolvió algo que no sirve como estimación, o el proveedor rechazó la petición |
+| 503 | El proveedor está saturado o no hay conexión, y el respaldo tampoco respondió |
 | 504 | El proveedor tardó demasiado |
+
+Antes de responder con un error, el estimador intenta con el respaldo, como explica "El respaldo de otro proveedor", en las decisiones de diseño.
 
 ## Cómo está organizado el código
 
@@ -172,6 +176,8 @@ estimador-cag/
 │   ├── config.py                  # las variables de entorno, con Pydantic BaseSettings
 │   ├── routers/
 │   │   └── estimations.py         # POST /api/v1/estimate y sus códigos de error
+│   ├── adapters/
+│   │   └── pydantic_ai_llm.py     # el único que habla con los proveedores: PydanticAI, Claude y el respaldo de Gemini
 │   ├── schemas/
 │   │   ├── estimation.py          # lo que recibe y devuelve la API
 │   │   ├── inventory.py           # el inventario de alcance: requisitos, componentes y tamaños
@@ -180,7 +186,8 @@ estimador-cag/
 │   │   └── health.py              # la respuesta de /health
 │   ├── services/
 │   │   ├── estimation_service.py  # encadena el modelo, el cronograma, el precio y los informes
-│   │   ├── llm_service.py         # la llamada a Anthropic, con structured outputs y prompt caching
+│   │   ├── llm_port.py            # el puerto del LLM: la llamada, sus errores, sus precios y su registro
+│   │   ├── llm_service.py         # la llamada estructurada que usan los servicios, a través del puerto
 │   │   ├── inventory_service.py   # la primera llamada: el inventario de alcance
 │   │   ├── inventory_prompt.py    # el system prompt del inventario: reglas y catálogo, sin horas
 │   │   ├── scope_rules.py         # las reglas de alcance: qué se estima y qué queda por confirmar
@@ -358,9 +365,10 @@ La tanda del 28 de noviembre dejó tres hallazgos:
 uv run pytest
 ```
 
-Los tests no usan la clave real ni llaman a la API del proveedor: fijan una clave falsa, no leen el `.env` y reemplazan el cliente de Anthropic o el estimador por uno simulado. Comprueban:
+Los tests no usan la clave real ni llaman a la API de ningún proveedor: fijan una clave falsa, no leen el `.env` y simulan las APIs de Anthropic y de Gemini por HTTP, o reemplazan el estimador por uno simulado. Como la simulación está en HTTP, el adaptador, PydanticAI y los SDK funcionan como en producción. Comprueban:
 
-- la estructura de carpetas, que `.env` esté ignorado por git y que no haya claves en el código;
+- la estructura de carpetas, que `.env` esté ignorado por git, que no haya claves en el código y que solo el adaptador importe los SDK;
+- la política de respaldo, una prueba por cada caso: qué errores pasan al respaldo, cuáles se reintentan en el mismo proveedor y cuáles fallan sin respaldo, el costo de lo que se descartó, el registro de quién respondió y la alerta del informe interno;
 - que Python reproduzca los precios de las tres estimaciones de referencia y que la propuesta sume el precio sin mostrar costos ni márgenes;
 - la forma de la llamada al modelo, su tiempo de espera, el reintento cuando la respuesta deja de llegar y el rechazo de respuestas cortadas, rechazadas o que no cumplen el esquema;
 - `/health`, Swagger, la API, cada código de error, incluido el 504 cuando la respuesta deja de llegar dos veces, y que el servidor no arranque sin la clave;
@@ -385,11 +393,19 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 - **Las alertas son solo lo que depende de cada estimación.** El informe interno avisa lo que pide una acción en este proyecto, como un punto de alcance sin decidir, un cronograma comprimido o alargado, o poco esfuerzo en análisis y diseño. Lo que es política de la empresa y saldría igual en todas las estimaciones va como contexto en su sección: el margen del 30 % en el estado de resultados, el tope de 150 USD/h y el espacio para negociar hasta él en el precio frente al mercado, y las tarifas por perfil fuera del rango de las consultoras pequeñas en los costos laborales. Las alertas salen una sola vez, en el resumen, y los controles de coherencia muestran solo los que pasaron.
 - **El system prompt no lleva dinero.** No tiene tarifas, costos, márgenes ni ubicaciones: el modelo no los necesita, y así no pueden aparecer en la propuesta.
 - **Prompt caching en los dos system prompts.** El proveedor guarda la parte del prompt que se repite (unos 7,900 tokens en el del inventario y 18,500 en el del plan), y las llamadas siguientes pagan esa parte a una décima del precio.
-- **`AsyncAnthropic` con `await`**, la versión asíncrona del cliente, para que FastAPI pueda atender otras peticiones mientras espera al modelo.
+- **Las llamadas al modelo, detrás de un puerto.** Los servicios piden una respuesta con un esquema y reciben el objeto validado, sin saber qué proveedor respondió (`app/services/llm_port.py`). Solo el adaptador (`app/adapters/pydantic_ai_llm.py`) importa PydanticAI y los SDK, y un test lo comprueba. Así, cambiar de proveedor o de librería solo toca ese archivo. Todo es asíncrono, para que FastAPI pueda atender otras peticiones mientras espera al modelo.
+- **PydanticAI para hablar con los proveedores.** Da la misma forma de pedir salida estructurada, leer el streaming, contar los tokens y clasificar los errores con Anthropic y con Google. Antes de adoptarlo, comprobé con las APIs simuladas que a Claude le llega lo mismo que antes: el system prompt en caché, el esquema estricto (sin el título de cada campo), 32,000 tokens de salida y el razonamiento adaptativo intacto.
+- **El respaldo de otro proveedor.** Si Claude falla, responde `gemini-4-hydrogen`. Un respaldo del mismo proveedor caería con él. La política es propia, porque la de PydanticAI no pasa al respaldo una respuesta en streaming que el modelo rechazó o cortó:
+  - si el proveedor está saturado (429 o 529), pasa al respaldo sin reintentar, porque reintentar en hora punta solo retrasa;
+  - si falla el servidor, se cae la conexión o la respuesta deja de llegar, reintenta una vez en el mismo proveedor, que conserva su caché, y después pasa al respaldo;
+  - si el modelo no existe, se niega, se corta o no cumple el esquema, pasa al respaldo;
+  - si la clave o la petición están mal (401, 403 o 400), falla sin respaldo, porque cambiar de proveedor no lo arregla.
+
+  Gemini puede escribir hasta 64,000 tokens de salida, el doble que Claude, porque razona más: en el evaluador, una de diez estimaciones de Hydrogen se cortó en 32,000. Cada llamada registra quién respondió y por qué, y si respondió el respaldo, el informe interno lo avisa. El costo usa la tabla de precios propia, que incluye lo que se descartó, porque el proveedor también lo cobra.
 - **La interfaz pregunta en lugar de conversar.** En la clase de la sesión 3, el docente pidió que la herramienta guíe al usuario: con un chat, el usuario tiene que saber cómo hablarle al modelo, y esa responsabilidad no es suya. Por eso la interfaz dejó de ser un chat. Pregunta lo que falta con opciones, y Python convierte las respuestas en cambios de alcance, así que la consultora nunca redacta instrucciones para el modelo. Hay una sola ronda de preguntas, para que no se vuelva un ida y vuelta.
 - **La interfaz importa el servicio en vez de llamar a la API.** Basta un `streamlit run`, y el system prompt es el mismo de la API por construcción. Es también lo que pedía el ejercicio de la sesión 3: conectar Streamlit sin wrapper, para ver el acoplamiento antes de resolverlo en clase. Como el servicio es asíncrono y Streamlit no, cada estimación corre con `asyncio.run`. La interfaz no tiene lógica de negocio, así que cambiarla por otra solo tocaría `streamlit_app.py`.
 - **En el streaming se ve lo que escribe el modelo, pero legible.** El ejercicio pide ver la estimación "escribiéndose" token a token, y el modelo no escribe el informe: devuelve JSON y el informe lo arma Python al final. Mostrar ese JSON sería ilegible, y una tercera llamada para redactar un resumen costaría más tiempo y podría cambiar cifras. Por eso `app/services/progress.py` lee el JSON mientras llega, aunque esté incompleto, y la interfaz muestra los requisitos y la propuesta de valor a medida que el modelo los escribe. Es el texto real del modelo, sin llamadas extra, y deja ver desde el principio cómo leyó el alcance. Los mismos avisos servirán para el endpoint con streaming de la clase. La API y el evaluador no los piden, y su estimación es la misma.
-- **Tres minutos sin datos y la llamada se da por colgada.** El SDK de Anthropic espera 600 segundos sin recibir datos, y en una tanda del evaluador cuatro de diez llamadas tardaron 10 minutos en fallar (`evals/resultados/2026-11-25_131801_estimacion-con-plazo`). Tampoco puede ser un tiempo corto, porque mientras el modelo piensa la API no manda nada: en una estimación medida, ese silencio duró 23 y 25 segundos. Con 180 segundos (`LLM_TIMEOUT_SECONDS`), una llamada colgada falla a los 3 minutos y cabe incluso una respuesta que use pensando los 32,000 tokens de `max_tokens`. Si la respuesta deja de llegar a mitad de camino, el SDK no la repite, así que `llm_service` la repite una vez, y si vuelve a colgarse, la API responde 504. Cada llamada registra cuántas veces se repitió (`retries`).
+- **Tres minutos sin datos y la llamada se da por colgada.** El SDK de Anthropic espera 600 segundos sin recibir datos, y en una tanda del evaluador cuatro de diez llamadas tardaron 10 minutos en fallar (`evals/resultados/2026-11-25_131801_estimacion-con-plazo`). Tampoco puede ser un tiempo corto, porque mientras el modelo piensa la API no manda nada: en una estimación medida, ese silencio duró 23 y 25 segundos. Con 180 segundos (`LLM_TIMEOUT_SECONDS`), una llamada colgada falla a los 3 minutos y cabe incluso una respuesta que use pensando los 32,000 tokens de `max_tokens`. Si la respuesta deja de llegar, el adaptador la repite una vez y después pasa al respaldo. Si no hay respaldo, o también se cuelga, la API responde 504. Cada llamada registra cuántas veces se repitió (`retries`).
 - **La configuración se carga tarde.** Importar la app no necesita la clave, pero el servidor no arranca sin ella.
 - **Los logs no guardan las transcripciones.** `LOG_LEVEL` solo afecta a la aplicación, y las librerías solo muestran advertencias, para que las transcripciones, que traen datos de empleados, no terminen en el log.
 
@@ -397,6 +413,8 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 
 - **La estimación todavía varía.** En la última tanda, sin responder ninguna pregunta, la misma transcripción dio entre 1,745 y 1,988 horas base (CV del 5 %), frente a 1,640 a 2,200 en la línea base de una sola llamada (CV del 11 %). Con las mismas respuestas en las diez, el CV es del 7 %: lo que varía son los tamaños y las horas que pone el modelo. Lo que todavía cambia es cómo el modelo lee el alcance. La integración con el HRIS es el caso más claro: con el mismo prompt, salió acordada en una de diez estimaciones el 25 de noviembre y en cinco de diez el 28. Los tamaños también varían; por ejemplo, las cuentas y roles salen como S en unas llamadas y como M en otras. Mostrar en el prompt del inventario un ejemplo de cada tamaño por componente no lo mejoró: los tamaños no variaron menos y las horas del catálogo variaron más (`evals/resultados/2026-11-28_190432_inventario-sin-ejemplos-por-tamano` y `2026-11-28_190616_inventario-con-ejemplos-por-tamano`). Y `claude-haiku-5-5` no permite bajar la temperatura, el parámetro que reduce el azar de las respuestas.
 - **Mover semanas puede dejar etapas muy cortas.** En una estimación del 28 de noviembre, la etapa de pruebas y lanzamiento quedó en una semana. El informe pide revisarlo, pero no lo corrige.
+- **El respaldo cuesta unas 20 veces más.** En la prueba real del 4 de diciembre, la misma estimación costó 0.018 USD con `claude-haiku-5-5` y 0.38 USD con `gemini-4-hydrogen`, que además tardó 187 segundos en lugar de 119. Gemini escribió más tokens de salida y no leyó nada de su caché implícita, aunque el system prompt se repetía. Por eso el respaldo es solo para cuando Claude falla.
+- **PydanticAI tiene una lista fija de los modelos de Claude con salida estructurada.** Con un nombre que no está en ella, no envía la petición. El estimador lo trata como un modelo que no existe y pasa al respaldo, pero si se cambia `LLM_MODEL` por un Claude más nuevo, hay que actualizar PydanticAI.
 - **Un plazo largo estira el cronograma.** Si el cliente da mucho más plazo del que hace falta, el cronograma dura ese plazo con menos horas por semana. El informe lo deja ver en la dedicación media de cada perfil, pero no lo avisa.
 - **Una llamada colgada alarga la espera.** Con el reintento, cada llamada colgada suma 3 minutos, y si se cuelga dos veces seguidas, la API responde 504 a los 6 minutos. El intento cortado no devuelve el uso de tokens, así que su costo no entra en `estimated_cost_usd`.
 - **El reparto entre perfiles es una convención y mueve el precio.** Con la primera versión del catálogo, que daba casi toda la construcción y las pruebas a perfiles full-stack y de QA de Latinoamérica, el precio mediano bajó a 221,882 USD con las mismas horas; con el reparto actual quedó en 266,722 USD. Cambiará cuando la consultora tenga proyectos propios terminados.

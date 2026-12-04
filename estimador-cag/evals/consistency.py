@@ -47,7 +47,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-import anthropic
 from pydantic import ValidationError
 
 from app.config import get_settings
@@ -57,7 +56,13 @@ from app.schemas.inventory import Deadline, ScopeInventory
 from app.services.catalog_hours import inventory_hours
 from app.services.formatting import number, pct
 from app.services.inventory_service import get_inventory_prompt
-from app.services.llm_service import DraftResult, generate_draft, get_system_prompt
+from app.services.llm_service import (
+    DraftResult,
+    ProviderAuthError,
+    ProviderRequestError,
+    generate_draft,
+    get_system_prompt,
+)
 from app.services.plan_service import generate_draft_from_inventory, get_plan_prompt
 from app.services.planning import build_plan
 from app.services.pricing import WARNING, price_project
@@ -70,14 +75,9 @@ REPORT_FILE = "informe.md"
 SUMMARY_FILE = "resumen.json"
 RUN_PATTERN = "llamada_*.json"
 
-# Errores de configuración: si la clave o el modelo están mal, fallarán todas las llamadas.
-FATAL_ERRORS = (
-    anthropic.AuthenticationError,
-    anthropic.PermissionDeniedError,
-    anthropic.NotFoundError,
-    anthropic.BadRequestError,
-    NotImplementedError,
-)
+# Errores de configuración: si la clave, el modelo o la petición están mal, fallarán todas las
+# llamadas. Un modelo que no existe pasa al respaldo si lo hay, y sin respaldo llega aquí.
+FATAL_ERRORS = (ProviderAuthError, ProviderRequestError)
 
 Generator = Callable[[str, str | None], Awaitable[DraftResult]]
 
@@ -730,7 +730,8 @@ def command_run(args: argparse.Namespace) -> int:
         "transcription_fingerprint": fingerprint(transcription),
         "scope_changes_fingerprint": fingerprint(scope_changes) if scope_changes else None,
         "model": settings.LLM_MODEL,
-        "provider": settings.LLM_PROVIDER,
+        "provider": settings.provider,
+        "fallback_model": settings.fallback_model,
         "system_prompt_fingerprint": fingerprint("\n".join(prompts())),
         "git_commit": git_commit(),
         "runs": args.runs,

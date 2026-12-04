@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from app.services.catalog_hours import InventoryHours, inventory_hours
 from app.services.formatting import number
 from app.services.inventory_service import InventoryResult, generate_inventory
-from app.services.llm_service import DraftResult
+from app.services.llm_service import DraftResult, model_warnings
 from app.services.plan_service import ensure_software, generate_draft_from_inventory
 from app.services.planning import build_plan
 from app.services.pricing import ProjectPricing, price_project
@@ -71,7 +71,8 @@ def estimate_from_draft(llm: DraftResult) -> EstimationResult:
     """La parte determinista: se puede probar sin llamar al modelo."""
     deadline = llm.inventory.deadline_weeks if llm.inventory is not None else None
     hours = inventory_hours(llm.inventory) if llm.inventory is not None else None
-    warnings = scope_warnings(llm.inventory, llm.draft.phases) if llm.inventory is not None else ()
+    warnings = scope_warnings(llm.inventory, llm.draft.phases) if llm.inventory is not None else []
+    warnings = [*warnings, *model_warnings(llm.calls)]  # si respondió el respaldo u otro modelo
     pricing = price_project(build_plan(llm.draft, deadline_weeks=deadline), breakdown=hours, scope_warnings=warnings)
     return EstimationResult(
         internal_report=build_internal_report(

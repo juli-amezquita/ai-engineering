@@ -7,7 +7,7 @@ import pytest
 
 from app.context.examples import ESTIMATION_EXAMPLES
 from app.services.catalog_hours import inventory_hours
-from app.services.llm_service import CallUsage, DraftResult, EstimationError
+from app.services.llm_service import CallUsage, DraftResult, EstimationError, ProviderAuthError
 from app.services.planning import build_plan
 from app.services.pricing import price_project
 from evals import consistency
@@ -97,8 +97,8 @@ def test_every_call_is_saved_and_the_first_goes_alone(tmp_path):
 
 
 def test_a_configuration_error_stops_the_run(tmp_path):
-    generator = FakeGenerator(fail_on=1, error=NotImplementedError("LLM_PROVIDER=openai"))
-    with pytest.raises(NotImplementedError):
+    generator = FakeGenerator(fail_on=1, error=ProviderAuthError("clave rechazada", provider="anthropic"))
+    with pytest.raises(ProviderAuthError):
         run_into(tmp_path, generator=generator)
     assert generator.calls == 1
 

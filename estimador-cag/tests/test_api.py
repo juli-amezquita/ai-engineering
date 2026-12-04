@@ -1,6 +1,5 @@
 """La API completa: arranque, /health, Swagger y POST /api/v1/estimate."""
 
-import anthropic
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
@@ -13,7 +12,15 @@ from app.routers.estimations import get_estimator, get_reviewer
 from app.schemas.estimation import EXAMPLE_TRANSCRIPTION
 from app.services.estimation_service import ScopeReview, estimate_from_draft
 from app.services.inventory_service import InventoryResult
-from app.services.llm_service import CallUsage, DraftResult, EstimationError
+from app.services.llm_service import (
+    CallUsage,
+    DraftResult,
+    EstimationError,
+    ProviderAuthError,
+    ProviderRequestError,
+    ProviderTimeoutError,
+    ProviderUnavailableError,
+)
 from app.services.planning import InvalidDraftError, NotASoftwareProjectError
 from app.services.scope_questions import ANSWERS_HEADER, scope_questions
 
@@ -45,7 +52,14 @@ def test_health(client):
         "environment": "development",
         "provider": "anthropic",
         "model": "claude-haiku-5-5",
+        "fallback_model": None,  # sin GEMINI_API_KEY no hay respaldo
     }
+
+
+def test_health_shows_the_fallback_when_it_has_its_key(client, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-clave-falsa-para-tests")
+    get_settings.cache_clear()
+    assert client.get("/health").json()["fallback_model"] == "gemini-4-hydrogen"
 
 
 def test_swagger_and_routes(client):
@@ -111,24 +125,17 @@ def test_invalid_body_is_422(client, body):
 REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 
-def status_error(error_class, code):
-    response = httpx2.Response(code, request=REQUEST)
-    return error_class("error de prueba", response=response, body=None)
-
-
 @pytest.mark.parametrize(
     ("error", "code"),
     [
         (NotASoftwareProjectError("Es una reunión de presupuesto anual."), 422),
         (EstimationError("La estimación se cortó"), 502),
         (InvalidDraftError(["no hay etapas"]), 502),
-        (NotImplementedError("LLM_PROVIDER=openai todavía no está implementado"), 501),
-        (status_error(anthropic.AuthenticationError, 401), 500),
-        (status_error(anthropic.RateLimitError, 429), 503),
-        (status_error(anthropic.OverloadedError, 529), 503),
-        (anthropic.APITimeoutError(request=REQUEST), 504),
-        (anthropic.APIConnectionError(request=REQUEST), 503),
-        (status_error(anthropic.BadRequestError, 400), 502),
+        (ProviderAuthError("clave rechazada", provider="anthropic", status_code=401), 500),
+        (ProviderUnavailableError("saturado (529)", provider="anthropic", status_code=529), 503),
+        (ProviderUnavailableError("sin conexión", provider="google"), 503),
+        (ProviderTimeoutError("tardó demasiado", provider="anthropic"), 504),
+        (ProviderRequestError("petición rechazada", provider="anthropic", status_code=400), 502),
     ],
     ids=lambda value: type(value).__name__ if isinstance(value, Exception) else str(value),
 )
@@ -150,10 +157,12 @@ def test_a_response_that_stops_arriving_twice_is_504(client, fake_anthropic):
     assert response.json()["detail"] == "El proveedor del LLM tardó demasiado en responder"
 
 
-def test_server_does_not_start_without_the_provider_key(monkeypatch):
-    monkeypatch.setenv("LLM_PROVIDER", "openai")
+@pytest.mark.parametrize(("model", "key"), [("claude-haiku-5-5", "ANTHROPIC_API_KEY"), ("gemini-4-hydrogen", "GEMINI_API_KEY")])
+def test_server_does_not_start_without_the_key_of_the_main_model(monkeypatch, model, key):
+    monkeypatch.setenv("LLM_MODEL", model)
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
     get_settings.cache_clear()
-    with pytest.raises(ValidationError, match="OPENAI_API_KEY"):
+    with pytest.raises(ValidationError, match=key):
         with TestClient(app):
             pass
 

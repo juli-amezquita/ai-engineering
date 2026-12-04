@@ -22,16 +22,13 @@ vuelve a pedir.
 
 from functools import lru_cache
 
-from anthropic import transform_schema
-
-from app.config import get_settings
 from app.schemas.inventory import ScopeInventory
 from app.schemas.plan import PlanDraft
 from app.services.catalog_hours import REVIEW, inventory_hours
 from app.services.draft_assembly import assemble_draft
 from app.services.formatting import number
 from app.services.inventory_service import InventoryResult, generate_inventory
-from app.services.llm_service import CallUsage, DraftResult, call_structured
+from app.services.llm_service import CallUsage, DraftResult, answered_by, call_structured
 from app.services.plan_prompt import build_plan_message, build_plan_prompt
 from app.services.planning import NotASoftwareProjectError
 from app.services.progress import (
@@ -47,11 +44,6 @@ from app.services.progress import (
 @lru_cache
 def get_plan_prompt() -> str:
     return build_plan_prompt()
-
-
-@lru_cache
-def get_plan_format() -> dict:
-    return {"type": "json_schema", "schema": transform_schema(PlanDraft)}
 
 
 def hours_summary(base_hours: int, review_hours: int) -> str:
@@ -94,7 +86,6 @@ async def generate_draft_from_inventory(
     plan, plan_call = await call_structured(
         get_plan_prompt(),
         build_plan_message(transcription, inventory, hours, scope_changes),
-        get_plan_format(),
         PlanDraft,
         "Plan",
         on_text=watch(proposal_so_far, on_event),
@@ -105,10 +96,11 @@ async def generate_draft_from_inventory(
         f"{plural(len(plan.phases), 'etapa', 'etapas')} en {plural(weeks, 'semana', 'semanas')}, "
         "como las propuso el modelo"
     )))
+    calls = (*earlier_calls, *inventory_result.calls, plan_call)
     return DraftResult(
         draft=assemble_draft(inventory, hours, plan),
-        provider=get_settings().LLM_PROVIDER,
-        calls=(*earlier_calls, *inventory_result.calls, plan_call),
+        provider=answered_by(calls),
+        calls=calls,
         scope_changes=scope_changes,
         inventory=inventory,
     )

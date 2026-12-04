@@ -18,10 +18,13 @@ El estimador y la revisión se inyectan con `Depends`, así los tests los sustit
 | El body no trae una transcripción válida (FastAPI) | 422 |
 | La transcripción no describe un proyecto de software | 422 |
 | El modelo devolvió algo que no sirve como estimación | 502 |
-| El proveedor está saturado, limita las peticiones o no responde | 503 |
+| El proveedor está saturado, limita las peticiones o no responde, y el respaldo tampoco | 503 |
 | El proveedor tardó demasiado | 504 |
+| El proveedor rechazó la petición | 502 |
 | La API key no es válida o no tiene permisos | 500, sin dar detalles |
-| `LLM_PROVIDER` todavía no está implementado | 501 |
+
+Los errores son los del puerto del LLM (app/services/llm_port.py), no los de un SDK: el router no
+sabe qué proveedor respondió.
 """
 
 import logging
@@ -29,10 +32,8 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Annotated, TypeVar
 
-import anthropic
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.config import get_settings
 from app.schemas.estimation import (
     ErrorResponse,
     EstimateRequest,
@@ -50,7 +51,15 @@ from app.services.estimation_service import (
     estimate,
     review_scope,
 )
-from app.services.llm_service import CallUsage, EstimationError
+from app.services.llm_service import (
+    CallUsage,
+    EstimationError,
+    ProviderAuthError,
+    ProviderRequestError,
+    ProviderTimeoutError,
+    ProviderUnavailableError,
+    answered_by,
+)
 from app.services.planning import InvalidDraftError, NotASoftwareProjectError
 from app.services.pricing import WARNING
 from app.services.scope_questions import ScopeAnswer, with_answers
@@ -83,7 +92,7 @@ def _usage(calls: tuple[CallUsage, ...]) -> TokenUsage:
     )
 
 
-def _to_questions(review: ScopeReview, provider: str) -> QuestionsResponse:
+def _to_questions(review: ScopeReview) -> QuestionsResponse:
     calls = review.inventory.calls
     return QuestionsResponse(
         questions=[
@@ -97,7 +106,7 @@ def _to_questions(review: ScopeReview, provider: str) -> QuestionsResponse:
             for question in review.questions
         ],
         model=calls[0].model,
-        provider=provider,
+        provider=answered_by(calls),
         usage=_usage(calls),
         estimated_cost_usd=review.inventory.estimated_cost_usd,
         latency_ms=sum(call.latency_ms for call in calls),
@@ -152,17 +161,10 @@ def _error(status_code: int, detail: str) -> HTTPException:
 RESPONSES: dict[int | str, dict] = {
     422: {"model": ErrorResponse, "description": "Transcripción inválida o que no es un proyecto"},
     500: {"model": ErrorResponse, "description": "Error de configuración del servidor"},
-    501: {"model": ErrorResponse, "description": "Proveedor del LLM no implementado"},
     502: {"model": ErrorResponse, "description": "El modelo devolvió algo que no sirve"},
     503: {"model": ErrorResponse, "description": "El proveedor del LLM no está disponible"},
     504: {"model": ErrorResponse, "description": "El proveedor del LLM tardó demasiado"},
 }
-SATURATED = (
-    anthropic.RateLimitError,
-    anthropic.OverloadedError,
-    anthropic.ServiceUnavailableError,
-)
-REJECTED_KEY = (anthropic.AuthenticationError, anthropic.PermissionDeniedError)
 
 
 @router.post(
@@ -203,7 +205,7 @@ async def create_questions(
     reviewer: Annotated[Reviewer, Depends(get_reviewer)],
 ) -> QuestionsResponse:
     review = await _run(reviewer(request.transcription, request.scope_changes))
-    return _to_questions(review, get_settings().LLM_PROVIDER)
+    return _to_questions(review)
 
 
 async def _run(call: Awaitable[T]) -> T:
@@ -216,24 +218,19 @@ async def _run(call: Awaitable[T]) -> T:
     except (EstimationError, InvalidDraftError) as error:
         logger.warning("Respuesta del modelo inservible: %s", error)
         raise _error(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    except NotImplementedError as error:
-        raise _error(status.HTTP_501_NOT_IMPLEMENTED, str(error)) from error
-    except REJECTED_KEY as error:
-        logger.error("El proveedor rechazó la API key: %s", type(error).__name__)
+    except ProviderAuthError as error:
+        logger.error("El proveedor %s rechazó la API key (%s)", error.provider, error.status_code)
         detail = "Error de configuración del servidor con el proveedor del LLM"
         raise _error(status.HTTP_500_INTERNAL_SERVER_ERROR, detail) from error
-    except SATURATED as error:
-        logger.warning("Proveedor saturado: %s", type(error).__name__)
-        detail = "El proveedor del LLM está saturado. Inténtalo de nuevo en unos minutos"
+    except ProviderUnavailableError as error:
+        logger.warning("Proveedor no disponible: %s", error)
+        detail = "El proveedor del LLM no está disponible. Inténtalo de nuevo en unos minutos"
         raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, detail) from error
-    except anthropic.APITimeoutError as error:
+    except ProviderTimeoutError as error:
         detail = "El proveedor del LLM tardó demasiado en responder"
         raise _error(status.HTTP_504_GATEWAY_TIMEOUT, detail) from error
-    except anthropic.APIConnectionError as error:
-        logger.warning("Sin conexión con el proveedor: %s", error)
-        detail = "No se pudo conectar con el proveedor del LLM"
-        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, detail) from error
-    except anthropic.APIStatusError as error:
-        logger.error("Error del proveedor: %s %s", error.status_code, type(error).__name__)
-        detail = f"El proveedor del LLM respondió con un error ({error.status_code})"
+    except ProviderRequestError as error:
+        logger.error("El proveedor %s rechazó la petición (%s)", error.provider, error.status_code)
+        code = f" ({error.status_code})" if error.status_code else ""
+        detail = f"El proveedor del LLM rechazó la petición{code}"
         raise _error(status.HTTP_502_BAD_GATEWAY, detail) from error

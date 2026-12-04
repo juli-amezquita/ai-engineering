@@ -1,0 +1,14 @@
+{
+  "label": "estimacion-haiku-con-pydantic-ai",
+  "pipeline": "inventario",
+  "transcription": "transcripciones/onboarding_seguridad_canteras.txt",
+  "transcription_fingerprint": "402c1ff99f4f",
+  "scope_changes_fingerprint": "2eb82c560966",
+  "model": "claude-haiku-5-5",
+  "provider": "anthropic",
+  "fallback_model": null,
+  "system_prompt_fingerprint": "62ef118716a7",
+  "git_commit": "8e29194 con cambios sin commit en app/",
+  "runs": 10,
+  "started_at": "2026-12-04T17:15:32"
+}

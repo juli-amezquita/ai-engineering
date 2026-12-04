@@ -21,15 +21,13 @@ from app.services.catalog_hours import CATALOG, OVERHEAD, REVIEW, distribute, in
 from app.services.inventory_service import (
     fill_hours,
     generate_inventory,
-    get_hours_format,
     get_hours_prompt,
-    get_inventory_format,
     get_inventory_prompt,
 )
 from app.services.llm_service import EstimationError
 from app.services.scope_rules import CONVENTIONS
 
-from .conftest import model_response
+from .conftest import claude_schema, model_response, user_text
 
 
 def requirement(component, size="S", status="acordado", quantity=1, custom=(), depends_on=()):
@@ -143,11 +141,18 @@ def test_prompt_lists_the_catalog_without_hours():
     assert "Sin horas de referencia" in prompt and "a_medida" in prompt
 
 
+def without_titles(node):
+    if isinstance(node, dict):
+        return {key: without_titles(value) for key, value in node.items() if not (key == "title" and isinstance(value, str))}
+    return [without_titles(value) for value in node] if isinstance(node, list) else node
+
+
 def test_schema_is_strict():
-    schema = get_inventory_format()["schema"]
+    schema = claude_schema(ScopeInventory)
     text = json.dumps(schema, ensure_ascii=False)
     assert '"additionalProperties": false' in text and "integracion_hris" in text
-    assert transform_schema(ScopeInventory) == schema
+    # el mismo esquema que preparaba el SDK de Anthropic antes de PydanticAI, sin el título de cada campo
+    assert without_titles(transform_schema(ScopeInventory)) == schema
 
 
 def test_generate_inventory(fake_anthropic):
@@ -155,8 +160,8 @@ def test_generate_inventory(fake_anthropic):
     result = asyncio.run(generate_inventory("Transcripción de prueba"))
     call = messages.calls[0]
     assert call["system"][0]["text"] == get_inventory_prompt()
-    assert call["system"][0]["cache_control"] == {"type": "ephemeral"}
-    assert call["output_config"]["format"] == get_inventory_format()
+    assert call["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "5m"}
+    assert call["output_config"]["format"] == {"type": "json_schema", "schema": claude_schema(ScopeInventory)}
     assert result.inventory == SAMPLE
     assert result.hours.base_hours == 768
     assert len(result.calls) == 1 and result.completed == ()  # SAMPLE trae todas sus horas
@@ -204,8 +209,8 @@ def test_generate_inventory_asks_for_the_missing_hours(fake_anthropic):
     result = asyncio.run(generate_inventory("Transcripción de prueba"))
     _, hours_call = messages.calls
     assert hours_call["system"][0]["text"] == get_hours_prompt()
-    assert hours_call["output_config"]["format"] == get_hours_format()
-    content = hours_call["messages"][0]["content"]
+    assert hours_call["output_config"]["format"] == {"type": "json_schema", "schema": claude_schema(MissingHours)}
+    content = user_text(hours_call)
     assert content.startswith("Transcripción de prueba\n\n<requisitos_sin_horas>")
     assert "1. Requisito de encuestas Componente: Encuestas a empleados (encuestas)" in content
     assert "analitica" not in content  # el opcional no se estima
@@ -238,7 +243,7 @@ def test_the_model_reads_the_deadline_and_python_converts_it(amount, unit, weeks
 
 
 def test_the_schema_has_no_room_for_an_assumed_answer():
-    schema = get_inventory_format()["schema"]
+    schema = claude_schema(ScopeInventory)
     properties = list(schema["properties"])
     assert properties.index("open_questions") < properties.index("requirements")
     question = schema["properties"]["open_questions"]["items"]
@@ -259,7 +264,7 @@ def test_the_prompt_asks_for_questions_without_assuming_and_lists_the_convention
 
 
 def test_deadline_is_required_but_can_be_null():
-    schema = get_inventory_format()["schema"]
+    schema = claude_schema(ScopeInventory)
     assert "deadline" in schema["required"]
     assert {"type": "null"} in schema["properties"]["deadline"]["anyOf"]
     prompt = get_inventory_prompt()

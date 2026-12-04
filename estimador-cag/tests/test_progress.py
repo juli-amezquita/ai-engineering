@@ -8,11 +8,7 @@ from app.schemas.draft import EstimationDraft
 from app.services.estimation_service import estimate
 from app.services.formatting import number
 from app.services.inventory_service import inventory_summary
-from app.services.llm_service import (
-    call_structured,
-    get_output_format,
-    get_system_prompt,
-)
+from app.services.llm_service import call_structured, get_system_prompt
 from app.services.plan_service import generate_draft_from_inventory
 from app.services.planning import NotASoftwareProjectError
 from app.services.progress import (
@@ -27,9 +23,8 @@ from app.services.progress import (
     requirements_so_far,
 )
 
-from .conftest import model_response
+from .conftest import model_response, stopped_arriving
 from .test_inventory import SAMPLE, inventory, requirement
-from .test_llm_service import stopped_arriving
 from .test_plan import PLAN
 
 REFERENCE = ESTIMATION_EXAMPLES[0]
@@ -151,7 +146,7 @@ def test_the_text_arrives_as_it_is_written_and_starts_over_on_a_retry(fake_anthr
     fake_anthropic(stopped_arriving(), model_response())
     seen = []
     draft, call = asyncio.run(call_structured(
-        get_system_prompt(), "Transcripción de prueba", get_output_format(), EstimationDraft, "Borrador",
+        get_system_prompt(), "Transcripción de prueba", EstimationDraft, "Borrador",
         on_text=seen.append,
     ))
     full = model_response().content[1].text

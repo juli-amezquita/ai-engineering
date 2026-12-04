@@ -39,7 +39,6 @@ import asyncio
 import logging
 import time
 
-import anthropic
 import streamlit as st
 from pydantic import ValidationError
 
@@ -49,7 +48,14 @@ from app.schemas.estimation import QuestionsRequest
 from app.services.estimation_service import ScopeReview, estimate, review_scope
 from app.services.formatting import number
 from app.services.inventory_service import get_hours_prompt, get_inventory_prompt
-from app.services.llm_service import CallUsage, EstimationError
+from app.services.llm_service import (
+    CallUsage,
+    EstimationError,
+    ProviderAuthError,
+    ProviderRequestError,
+    ProviderTimeoutError,
+    ProviderUnavailableError,
+)
 from app.services.plan_prompt import format_plan_example
 from app.services.plan_service import get_plan_prompt
 from app.services.planning import InvalidDraftError, NotASoftwareProjectError
@@ -70,13 +76,6 @@ from app.services.scope_questions import (
 )
 
 logger = logging.getLogger("app.streamlit")
-
-SATURATED = (
-    anthropic.RateLimitError,
-    anthropic.OverloadedError,
-    anthropic.ServiceUnavailableError,
-)
-REJECTED_KEY = (anthropic.AuthenticationError, anthropic.PermissionDeniedError)
 
 # Lo que dice el recuadro de estado mientras dura cada paso.
 STEP_LABELS = {
@@ -107,18 +106,15 @@ def error_message(error: Exception) -> str:
         return f"La transcripción no describe un proyecto de software: {error}"
     if isinstance(error, (EstimationError, InvalidDraftError)):
         return f"El modelo devolvió algo que no sirve como estimación. Inténtalo de nuevo. ({error})"
-    if isinstance(error, NotImplementedError):
-        return str(error)
-    if isinstance(error, REJECTED_KEY):
-        return "El proveedor rechazó la API key. Revisa ANTHROPIC_API_KEY en el archivo .env."
-    if isinstance(error, SATURATED):
-        return "El proveedor del LLM está saturado. Inténtalo de nuevo en unos minutos."
-    if isinstance(error, anthropic.APITimeoutError):  # antes que APIConnectionError, su clase madre
+    if isinstance(error, ProviderAuthError):
+        key = "GEMINI_API_KEY" if error.provider == "google" else "ANTHROPIC_API_KEY"
+        return f"El proveedor rechazó la API key. Revisa {key} en el archivo .env."
+    if isinstance(error, ProviderUnavailableError):
+        return f"{error}. Inténtalo de nuevo en unos minutos."
+    if isinstance(error, ProviderTimeoutError):
         return "El proveedor del LLM tardó demasiado en responder."
-    if isinstance(error, anthropic.APIConnectionError):
-        return "No se pudo conectar con el proveedor del LLM."
-    if isinstance(error, anthropic.APIStatusError):
-        return f"El proveedor del LLM respondió con un error ({error.status_code})."
+    if isinstance(error, ProviderRequestError):
+        return f"{error}."
     raise error
 
 
@@ -183,12 +179,14 @@ def metrics_markdown(calls: tuple[CallUsage, ...]) -> str:
             f"{milliseconds / 1000:.1f} s"
         )
 
-    models = ", ".join(sorted({call.model for call in calls}))
+    models = ", ".join(dict.fromkeys(call.model for call in calls))
     lines = [f"Modelo: `{models}`", "", "Tokens y tiempo de cada llamada:", ""]
     for call in calls:
         name = call.label or "Llamada"
         if call.retries:
             name += f" ({plural(call.retries, 'reintento', 'reintentos')})"
+        if call.fallback_reason:
+            name += f" (respondió el respaldo, {call.model})"
         lines.append(line(name, call.total_input_tokens, call.output_tokens, call.latency_ms))
     lines.append(line(
         "Total",
@@ -203,7 +201,7 @@ def metrics_markdown(calls: tuple[CallUsage, ...]) -> str:
         (
             f"La entrada incluye el system prompt: {number(written)} tokens se escribieron en la caché del "
             f"proveedor y {number(read)} se leyeron de ella. Leer de la caché cuesta una décima parte del "
-            "precio normal."
+            "precio normal en Claude y el 5 % en Gemini."
         ),
     ]
     costs = [call.estimated_cost_usd for call in calls]

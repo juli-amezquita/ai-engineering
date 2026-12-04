@@ -1,0 +1,207 @@
+{
+  "etiqueta": "estimacion-haiku-con-pydantic-ai",
+  "config": {
+    "label": "estimacion-haiku-con-pydantic-ai",
+    "pipeline": "inventario",
+    "transcription": "transcripciones/onboarding_seguridad_canteras.txt",
+    "transcription_fingerprint": "402c1ff99f4f",
+    "scope_changes_fingerprint": "2eb82c560966",
+    "model": "claude-haiku-5-5",
+    "provider": "anthropic",
+    "fallback_model": null,
+    "system_prompt_fingerprint": "62ef118716a7",
+    "git_commit": "8e29194 con cambios sin commit en app/",
+    "runs": 10,
+    "started_at": "2026-12-04T17:15:32"
+  },
+  "llamadas": 10,
+  "validas": 10,
+  "fallidas": [],
+  "cifras": {
+    "base_hours": {
+      "media": 2295.7,
+      "mediana": 2308.5,
+      "minimo": 2064,
+      "maximo": 2510,
+      "desviacion_estandar": 164.99363624091689,
+      "amplitud": 0.2160852713178294,
+      "cv": 0.07187073060108765
+    },
+    "price": {
+      "media": 336638.0,
+      "mediana": 331350.0,
+      "minimo": 302566,
+      "maximo": 377974,
+      "desviacion_estandar": 27393.069557422325,
+      "amplitud": 0.24922826755154248,
+      "cv": 0.08137248188684083
+    },
+    "weeks": {
+      "media": 19.8,
+      "mediana": 20.0,
+      "minimo": 17,
+      "maximo": 24,
+      "desviacion_estandar": 2.440400695696417,
+      "amplitud": 0.41176470588235303,
+      "cv": 0.12325256038870791
+    }
+  },
+  "perfiles": {
+    "Gestión de proyecto": {
+      "llamadas": 10,
+      "media": 149.8,
+      "mediana": 151.0,
+      "minimo": 134,
+      "maximo": 181,
+      "desviacion_estandar": 14.389811210251045,
+      "amplitud": 0.35074626865671643,
+      "cv": 0.09606015494159575
+    },
+    "Consultoría de RR. HH.": {
+      "llamadas": 10,
+      "media": 140.7,
+      "mediana": 127.0,
+      "minimo": 110,
+      "maximo": 189,
+      "desviacion_estandar": 25.62572492199543,
+      "amplitud": 0.7181818181818183,
+      "cv": 0.1821302410944949
+    },
+    "Liderazgo técnico": {
+      "llamadas": 10,
+      "media": 256.8,
+      "mediana": 257.0,
+      "minimo": 236,
+      "maximo": 274,
+      "desviacion_estandar": 13.497324837825374,
+      "amplitud": 0.1610169491525424,
+      "cv": 0.052559676159756125
+    },
+    "Backend": {
+      "llamadas": 10,
+      "media": 522.1,
+      "mediana": 519.5,
+      "minimo": 463,
+      "maximo": 607,
+      "desviacion_estandar": 47.52180785936308,
+      "amplitud": 0.3110151187904968,
+      "cv": 0.09102050921157456
+    },
+    "Ingeniería de datos": {
+      "llamadas": 10,
+      "media": 136.1,
+      "mediana": 120.0,
+      "minimo": 108,
+      "maximo": 179,
+      "desviacion_estandar": 30.307498155480342,
+      "amplitud": 0.6574074074074074,
+      "cv": 0.22268551179632876
+    },
+    "Ciencia de datos": {
+      "llamadas": 10,
+      "media": 12.2,
+      "mediana": 12.0,
+      "minimo": 6,
+      "maximo": 16,
+      "desviacion_estandar": 3.8239014399199966,
+      "amplitud": 1.6666666666666665,
+      "cv": 0.31343454425573747
+    },
+    "IA / ML": {
+      "llamadas": 10,
+      "media": 127.5,
+      "mediana": 111.0,
+      "minimo": 111,
+      "maximo": 166,
+      "desviacion_estandar": 26.567524034680638,
+      "amplitud": 0.49549549549549554,
+      "cv": 0.20837273752690696
+    },
+    "DevOps": {
+      "llamadas": 10,
+      "media": 101.5,
+      "mediana": 102.0,
+      "minimo": 93,
+      "maximo": 110,
+      "desviacion_estandar": 6.346477588219924,
+      "amplitud": 0.18279569892473124,
+      "cv": 0.06252687279034408
+    },
+    "Diseño UX/UI": {
+      "llamadas": 10,
+      "media": 264.1,
+      "mediana": 261.5,
+      "minimo": 252,
+      "maximo": 284,
+      "desviacion_estandar": 10.429125882194858,
+      "amplitud": 0.12698412698412698,
+      "cv": 0.03948930663458863
+    },
+    "Frontend": {
+      "llamadas": 10,
+      "media": 326.4,
+      "mediana": 324.5,
+      "minimo": 285,
+      "maximo": 371,
+      "desviacion_estandar": 25.456717079082377,
+      "amplitud": 0.30175438596491233,
+      "cv": 0.07799239301189455
+    },
+    "QA": {
+      "llamadas": 10,
+      "media": 254.5,
+      "mediana": 239.5,
+      "minimo": 207,
+      "maximo": 340,
+      "desviacion_estandar": 50.93187170677665,
+      "amplitud": 0.642512077294686,
+      "cv": 0.2001252326395939
+    },
+    "Full-stack": {
+      "llamadas": 2,
+      "media": 4.0,
+      "mediana": 0.0,
+      "minimo": 0,
+      "maximo": 24,
+      "desviacion_estandar": 8.640987597877148,
+      "amplitud": null,
+      "cv": 2.160246899469287
+    }
+  },
+  "qsm": {
+    "semanas_de_referencia": {
+      "media": 18.835362719118343,
+      "mediana": 18.880691469055755,
+      "minimo": 18.151969181316872,
+      "maximo": 19.44573183331014,
+      "desviacion_estandar": 0.47729234712330204,
+      "amplitud": 0.07127395595872255,
+      "cv": 0.025340225948441063
+    },
+    "comprimidas": 0,
+    "plazo_por_debajo_del_minimo": 0,
+    "analisis_y_diseno": {
+      "media": 0.1642037604531828,
+      "mediana": 0.1654061880717575,
+      "minimo": 0.14621513944223108,
+      "maximo": 0.17943925233644858,
+      "desviacion_estandar": 0.013243918025083627,
+      "amplitud": 0.22722758409941668,
+      "cv": 0.08065538808935917
+    },
+    "analisis_y_diseno_bajo": 10
+  },
+  "avisos_por_llamada": [
+    5,
+    2,
+    6,
+    4,
+    2,
+    4,
+    4,
+    2,
+    4,
+    4
+  ],
+  "costo_total_usd": 0.1219
+}

@@ -1,0 +1,6 @@
+{
+  "run": 6,
+  "ok": false,
+  "error": "ResponseCutError: La respuesta se cortó al llegar a max_tokens (32000)",
+  "latency_ms": 163581
+}

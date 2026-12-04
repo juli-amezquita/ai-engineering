@@ -2,7 +2,7 @@
 
 El modelo lee la reunión y clasifica cada requisito con el catálogo de componentes; Python calcula
 las horas con app/services/catalog_hours.py. La llamada usa la misma configuración que el borrador:
-structured outputs, streaming y el system prompt en la caché del proveedor.
+salida estructurada, streaming y el system prompt en la caché del proveedor.
 
 Los componentes sin horas en el catálogo necesitan horas del modelo, y a veces el modelo deja la
 lista vacía. El esquema no puede exigir una lista con elementos (la API no admite esa restricción),
@@ -15,8 +15,6 @@ los escribe y un resumen al terminar.
 
 from dataclasses import dataclass
 from functools import lru_cache
-
-from anthropic import transform_schema
 
 from app.schemas.inventory import MissingHours, ScopeInventory
 from app.services.catalog_hours import InventoryHours, inventory_hours, missing_hours
@@ -61,18 +59,8 @@ def get_inventory_prompt() -> str:
 
 
 @lru_cache
-def get_inventory_format() -> dict:
-    return {"type": "json_schema", "schema": transform_schema(ScopeInventory)}
-
-
-@lru_cache
 def get_hours_prompt() -> str:
     return build_hours_prompt()
-
-
-@lru_cache
-def get_hours_format() -> dict:
-    return {"type": "json_schema", "schema": transform_schema(MissingHours)}
 
 
 def fill_hours(inventory: ScopeInventory, positions: list[int], answer: MissingHours) -> ScopeInventory:
@@ -115,7 +103,6 @@ async def generate_inventory(
     inventory, call = await call_structured(
         get_inventory_prompt(),
         user_message,
-        get_inventory_format(),
         ScopeInventory,
         label,
         on_text=watch(requirements_so_far, on_event),
@@ -135,7 +122,7 @@ async def generate_inventory(
         f"{format_missing(missing, inventory.platform)}\n</requisitos_sin_horas>"
     )
     answer, hours_call = await call_structured(
-        get_hours_prompt(), message, get_hours_format(), MissingHours, "Horas que faltaban"
+        get_hours_prompt(), message, MissingHours, "Horas que faltaban"
     )
     inventory = fill_hours(inventory, positions, answer)
     still_missing = [inventory.requirements[index].description for index in missing_hours(inventory)]

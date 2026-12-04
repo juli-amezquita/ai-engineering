@@ -9,5 +9,6 @@ class HealthResponse(BaseModel):
     status: Literal["ok"]
     version: str
     environment: str = Field(description="APP_ENV: development, staging o production")
-    provider: str = Field(description="Proveedor del LLM configurado")
-    model: str = Field(description="Modelo del LLM configurado")
+    provider: str = Field(description="Proveedor del modelo principal")
+    model: str = Field(description="Modelo principal del LLM")
+    fallback_model: str | None = Field(description="Modelo de respaldo, si está activo")
