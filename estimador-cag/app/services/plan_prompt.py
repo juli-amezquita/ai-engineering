@@ -110,6 +110,11 @@ los presenta como puntos por confirmar. No repitas las preguntas ni los datos qu
 inventario, ni lo que ya responde la sección <cambios_de_alcance>. Lista vacía si no falta ninguno."""
 
 
+# La versión de las instrucciones de este system prompt. Súbela a mano cuando cambies su texto. Si
+# cambia otra parte del prompt, como el catálogo o las referencias, cambia su huella y no su versión:
+# las dos van en el log de cada llamada (app/services/tracing.py).
+PLAN_PROMPT_VERSION = "plan-v1"
+
 def build_rules() -> str:
     contingency = pct(CONTINGENCY_RATE, 0)
     return f"""\

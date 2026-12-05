@@ -29,7 +29,7 @@ from app.services.draft_assembly import assemble_draft
 from app.services.formatting import number
 from app.services.inventory_service import InventoryResult, generate_inventory
 from app.services.llm_service import CallUsage, DraftResult, answered_by, call_structured
-from app.services.plan_prompt import build_plan_message, build_plan_prompt
+from app.services.plan_prompt import PLAN_PROMPT_VERSION, build_plan_message, build_plan_prompt
 from app.services.planning import NotASoftwareProjectError
 from app.services.progress import (
     EventCallback,
@@ -89,6 +89,7 @@ async def generate_draft_from_inventory(
         PlanDraft,
         "Plan",
         on_text=watch(proposal_so_far, on_event),
+        prompt_version=PLAN_PROMPT_VERSION,
     )
     notify(proposal_so_far(plan.model_dump()))
     weeks = sum(phase.weeks for phase in plan.phases)

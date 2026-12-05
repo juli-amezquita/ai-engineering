@@ -34,7 +34,6 @@ huella de la transcripción, nunca su texto.
 
 import argparse
 import asyncio
-import hashlib
 import json
 import re
 import statistics
@@ -67,6 +66,7 @@ from app.services.plan_service import generate_draft_from_inventory, get_plan_pr
 from app.services.planning import build_plan
 from app.services.pricing import WARNING, price_project
 from app.services.scope_rules import scope_warnings
+from app.services.tracing import estimation_scope, fingerprint
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = Path(__file__).resolve().parent / "resultados"
@@ -94,11 +94,6 @@ FIGURES = (("base_hours", "Horas base"), ("price", "Precio (USD)"), ("weeks", "S
 # ---------------------------------------------------------------------------
 # Lanzar las llamadas
 # ---------------------------------------------------------------------------
-
-
-def fingerprint(text: str) -> str:
-    """Huella corta de un texto: dice si dos ejecuciones usaron el mismo, sin guardarlo."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
 def git_commit() -> str | None:
@@ -152,20 +147,26 @@ async def call_once(
 ) -> dict:
     """Una llamada. Si falla, el error se guarda como un resultado más: también cuenta."""
     start = time.perf_counter()
-    try:
-        result = await generate(transcription, scope_changes)
-    except FATAL_ERRORS:
-        raise
-    except Exception as error:  # noqa: BLE001
+    with estimation_scope() as estimation_id:  # cada llamada es una estimación aparte en el log
+        try:
+            result = await generate(transcription, scope_changes)
+        except FATAL_ERRORS:
+            raise
+        except Exception as error:  # noqa: BLE001
+            result, failure = None, error
+    if result is None:
         record = {
             "run": run,
             "ok": False,
-            "error": f"{type(error).__name__}: {error}",
+            "estimation_id": estimation_id,
+            "error": f"{type(failure).__name__}: {failure}",
             "latency_ms": round((time.perf_counter() - start) * 1000),
+            # una respuesta cortada se cobra aunque la llamada falle
+            "estimated_cost_usd": getattr(failure, "cost_usd", None),
         }
         print(f"  Llamada {run}: falló ({record['error']})", flush=True)
     else:
-        record = {"run": run, "ok": True, **serialize(result)}
+        record = {"run": run, "ok": True, "estimation_id": estimation_id, **serialize(result)}
         print(f"  Llamada {run}: lista en {record['latency_ms'] / 1000:.0f} s", flush=True)
     run_path(folder, run).write_text(
         json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -374,8 +375,13 @@ class Summary:
 
     @property
     def total_cost_usd(self) -> float | None:
+        """Lo que costaron las llamadas válidas y lo que se sabe de las que fallaron, como una
+        respuesta cortada, que el proveedor cobra igual."""
         costs = [metrics.cost_usd for metrics in self.metrics]
-        return round(sum(costs), 4) if costs and None not in costs else None
+        if not costs or None in costs:
+            return None
+        failed = [failure.get("cost_usd") or 0.0 for failure in self.failures]
+        return round(sum(costs) + sum(failed), 4)
 
     def as_dict(self) -> dict:
         return {
@@ -458,7 +464,11 @@ def load_summary(folder: Path) -> Summary:
     for path in sorted(folder.glob(RUN_PATTERN)):
         record = json.loads(path.read_text(encoding="utf-8"))
         if not record.get("ok"):
-            failures.append({"run": record["run"], "error": record.get("error", "sin detalle")})
+            failures.append({
+                "run": record["run"],
+                "error": record.get("error", "sin detalle"),
+                "cost_usd": record.get("estimated_cost_usd"),
+            })
             continue
         try:
             draft = EstimationDraft.model_validate(record["draft"])

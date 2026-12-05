@@ -101,6 +101,7 @@ class FakeServices:
             internal_report=f"# Informe interno {n}\n\nPrecio: $263,044",
             client_proposal=f"# Propuesta {n}",
             llm=LLM,
+            estimation_id=f"estimacion-{n}",
         )
 
 
@@ -209,7 +210,7 @@ def test_solo_deja_pasar_el_html_de_los_saltos_de_linea(monkeypatch, services):
     )
 
     async def with_html(transcription, scope_changes=None, on_event=None, *, review=None, answers=()):
-        return SimpleNamespace(internal_report=report, client_proposal=report, llm=LLM)
+        return SimpleNamespace(internal_report=report, client_proposal=report, llm=LLM, estimation_id="estimacion-html")
 
     monkeypatch.setattr(estimation_service, "estimate", with_html)
     app = review(start())

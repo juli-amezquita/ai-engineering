@@ -8,8 +8,9 @@ Decisiones:
   arranca sin respaldo y lo avisa en el log.
 - Importar este módulo no carga la configuración, así que los tests pueden crear la app sin
   API key mientras no la arranquen.
-- LOG_LEVEL se aplica a los logs de la aplicación (`app.*`). Las librerías solo muestran
-  advertencias, para que en DEBUG el SDK del proveedor no vuelque las transcripciones al log.
+- Los logs salen en JSON, una línea por evento (app/logging_config.py). LOG_LEVEL se aplica a
+  los de la aplicación (`app.*`); las librerías solo muestran advertencias, para que en DEBUG el
+  SDK del proveedor no vuelque las transcripciones al log.
 - GET / redirige a /docs, para que abrir el servidor en el navegador lleve a la documentación.
 """
 
@@ -21,6 +22,7 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 
 from app.config import get_settings
+from app.logging_config import configure_logging, log_event
 from app.routers import estimations
 from app.schemas.health import HealthResponse
 
@@ -56,19 +58,13 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()  # si falta la API key, el arranque se detiene aquí
-    logging.basicConfig(
-        level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
-    logging.getLogger("app").setLevel(settings.LOG_LEVEL)
-    logger.info(
-        "Estimador listo: entorno=%s proveedor=%s modelo=%s respaldo=%s",
-        settings.APP_ENV,
-        settings.provider,
-        settings.LLM_MODEL,
-        settings.fallback_model or "ninguno",
+    configure_logging(settings.LOG_LEVEL)
+    log_event(
+        logger, "app.started", environment=settings.APP_ENV, provider=settings.provider,
+        model=settings.LLM_MODEL, fallback_model=settings.fallback_model,
     )
     if settings.fallback_model is None:
-        logger.warning("Sin modelo de respaldo: si %s falla, la estimación falla", settings.LLM_MODEL)
+        log_event(logger, "app.without_fallback", logging.WARNING, model=settings.LLM_MODEL)
     yield
 
 

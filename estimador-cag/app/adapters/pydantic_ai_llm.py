@@ -41,11 +41,14 @@ La política:
 | Responde otro modelo que el pedido | No es error: queda en el log y en `CallUsage.redirected` |
 
 En el log no entran ni la transcripción ni el texto de las respuestas: solo los datos de control.
+Cada llamada deja sus eventos en JSON (app/logging_config.py), unidos por su `call_id` y por el
+`estimation_id` de la estimación.
 """
 
 import asyncio
 import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -89,6 +92,7 @@ from pydantic_ai.providers.google_cloud import GoogleCloudProvider
 from pydantic_ai.settings import ModelSettings
 
 from app.config import Provider, Settings, provider_of
+from app.logging_config import log_event
 from app.services.llm_port import (
     CallUsage,
     EstimationError,
@@ -104,6 +108,7 @@ from app.services.llm_port import (
     TextCallback,
     estimate_cost_usd,
 )
+from app.services.tracing import fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -244,7 +249,13 @@ def _text_delta(event: ModelResponseStreamEvent) -> str:
 
 
 class PydanticAILLM:
-    """`StructuredLLM` con una cadena de modelos: el principal y, si lo hay, el respaldo."""
+    """`StructuredLLM` con una cadena de modelos: el principal y, si lo hay, el respaldo.
+
+    Cada llamada deja en el log un evento al empezar (`llm.call.started`), uno por cada intento que
+    falla (`llm.attempt.failed`) y uno al terminar (`llm.call.finished`) o al fallar del todo
+    (`llm.call.failed`). Los une el `call_id`, y a todas las llamadas de una estimación, su
+    `estimation_id` (app/services/tracing.py). Solo llevan datos de control, nunca el texto.
+    """
 
     def __init__(self, candidates: Sequence[Candidate], *, sleep: Sleep = asyncio.sleep):
         if not candidates:
@@ -260,8 +271,14 @@ class PydanticAILLM:
         *,
         label: str,
         on_text: TextCallback | None = None,
+        prompt_version: str = "",
     ) -> tuple[T, CallUsage]:
         start = time.perf_counter()
+        trace = _Trace(label, uuid.uuid4().hex[:12], prompt_version, fingerprint(system_prompt))
+        log_event(
+            logger, "llm.call.started", **trace.fields(), schema=schema.__name__,
+            models=[candidate.model_name for candidate in self.candidates],
+        )
         messages: list[ModelMessage] = [
             ModelRequest(parts=[SystemPromptPart(system_prompt), UserPromptPart(user_message)])
         ]
@@ -276,13 +293,17 @@ class PydanticAILLM:
                 if on_text is not None and attempts:
                     on_text("")  # vuelve a empezar: el texto anterior ya no vale
                 attempts += 1
+                attempt_start = time.perf_counter()
                 try:
                     response = await self._stream(candidate, messages, parameters, on_text)
                 except ModelAPIError as error:
                     decision = decide(error, has_fallback=has_fallback, retried=retries >= SAME_PROVIDER_RETRIES)
-                    logger.warning(
-                        "%s: %s con %s (intento %d); se decide %s",
-                        label, reason(error), candidate.model_name, attempts, decision,
+                    log_event(
+                        logger, "llm.attempt.failed", logging.WARNING, **trace.fields(),
+                        attempt=attempts, provider=candidate.provider, model=candidate.model_name,
+                        reason=reason(error), error=type(error).__name__,
+                        status_code=getattr(error, "status_code", None), decision=decision,
+                        latency_ms=_ms(attempt_start),
                     )
                     if decision == "retry":
                         await self.sleep(self._wait(error))
@@ -291,19 +312,30 @@ class PydanticAILLM:
                     if decision == "fallback":
                         fallback_reason = f"{candidate.model_name}: {reason(error)}"
                         break
-                    raise to_port_error(error, candidate.provider) from error
+                    port_error = to_port_error(error, candidate.provider)
+                    self._fail(trace, port_error, attempts, start, discarded_cost)
+                    raise port_error from error
                 try:
                     parsed = parse(response, schema, candidate.settings.get("max_tokens", MAX_TOKENS))
                 except EstimationError as error:
                     error.provider = candidate.provider
-                    discarded_cost += self._cost(response)
+                    cost = self._cost(response)
+                    discarded_cost += cost
+                    log_event(
+                        logger, "llm.attempt.failed", logging.WARNING, **trace.fields(),
+                        attempt=attempts, provider=candidate.provider, model=response.model_name,
+                        reason=str(error), error=type(error).__name__,
+                        finish_reason=response.finish_reason, stop_reason=_stop_reason(response),
+                        output_tokens=response.usage.output_tokens, cost_usd=round(cost, 6),
+                        decision="fallback" if has_fallback else "raise", latency_ms=_ms(attempt_start),
+                    )
                     if not has_fallback:
+                        self._fail(trace, error, attempts, start, discarded_cost)
                         raise
-                    logger.warning("%s: %s con %s; pasa al respaldo", label, error, candidate.model_name)
                     fallback_reason = f"{candidate.model_name}: {error}"
                     break
-                usage = self._usage(response, candidate, label, start, retries, fallback_reason, discarded_cost)
-                self._log(usage)
+                usage = self._usage(response, candidate, trace, start, retries, fallback_reason, discarded_cost)
+                self._log(usage, trace, attempts, response.finish_reason)
                 return parsed, usage
         raise AssertionError("la cadena siempre termina en una respuesta o un error")
 
@@ -349,7 +381,7 @@ class PydanticAILLM:
     def _usage(
         response: ModelResponse,
         candidate: Candidate,
-        label: str,
+        trace: "_Trace",
         start: float,
         retries: int,
         fallback_reason: str | None,
@@ -363,26 +395,73 @@ class PydanticAILLM:
             cache_creation_input_tokens=usage.cache_write_tokens,
             cache_read_input_tokens=usage.cache_read_tokens,
             output_tokens=usage.output_tokens,
-            latency_ms=round((time.perf_counter() - start) * 1000),
+            latency_ms=_ms(start),
             retries=retries,
-            label=label,
+            label=trace.label,
             provider=candidate.provider,
             requested_model=candidate.model_name,
             fallback_reason=fallback_reason,
             discarded_cost_usd=round(discarded_cost, 6),
+            stop_reason=_stop_reason(response),
+            prompt_version=trace.prompt_version,
+            prompt_hash=trace.prompt_hash,
         )
 
     @staticmethod
-    def _log(call: CallUsage) -> None:
-        logger.info(
-            "%s generado: proveedor=%s modelo=%s entrada=%d caché escrita=%d caché leída=%d salida=%d "
-            "latencia=%d ms reintentos=%d respaldo=%s",
-            call.label, call.provider, call.model, call.input_tokens, call.cache_creation_input_tokens,
-            call.cache_read_input_tokens, call.output_tokens, call.latency_ms, call.retries,
-            call.fallback_reason or "no",
+    def _log(call: CallUsage, trace: "_Trace", attempts: int, finish_reason: str | None) -> None:
+        log_event(
+            logger, "llm.call.finished", **trace.fields(),
+            provider=call.provider, model_requested=call.requested_model, model=call.model,
+            input_tokens=call.input_tokens, cache_write_tokens=call.cache_creation_input_tokens,
+            cache_read_tokens=call.cache_read_input_tokens, output_tokens=call.output_tokens,
+            cost_usd=call.estimated_cost_usd, discarded_cost_usd=call.discarded_cost_usd,
+            latency_ms=call.latency_ms, attempts=attempts, retries=call.retries,
+            finish_reason=finish_reason, stop_reason=call.stop_reason,
+            fallback_reason=call.fallback_reason, redirected=call.redirected,
         )
         if call.redirected:
-            logger.warning("%s: se pidió %s y respondió %s", call.label, call.requested_model, call.model)
+            log_event(
+                logger, "llm.model.redirected", logging.WARNING, **trace.fields(),
+                model_requested=call.requested_model, model=call.model,
+            )
+
+    @staticmethod
+    def _fail(trace: "_Trace", error: LLMError, attempts: int, start: float, discarded_cost: float) -> None:
+        """Registra la llamada que falló del todo, con lo que costaron las respuestas que se descartaron."""
+        error.cost_usd = round(discarded_cost, 6)
+        log_event(
+            logger, "llm.call.failed", logging.ERROR, **trace.fields(),
+            provider=error.provider, error=type(error).__name__, status_code=error.status_code,
+            attempts=attempts, latency_ms=_ms(start), discarded_cost_usd=error.cost_usd,
+        )
+
+
+@dataclass(frozen=True)
+class _Trace:
+    """Lo que identifica una llamada en el log: su nombre, su id y la versión y la huella del prompt."""
+
+    label: str
+    call_id: str
+    prompt_version: str
+    prompt_hash: str
+
+    def fields(self) -> dict[str, str]:
+        return {
+            "call_id": self.call_id,
+            "label": self.label,
+            "prompt_version": self.prompt_version,
+            "prompt_hash": self.prompt_hash,
+        }
+
+
+def _ms(start: float) -> int:
+    return round((time.perf_counter() - start) * 1000)
+
+
+def _stop_reason(response: ModelResponse) -> str:
+    """El motivo de fin tal como lo dio el proveedor, como `end_turn` o `STOP`."""
+    raw = (response.provider_details or {}).get("finish_reason")
+    return str(raw or response.finish_reason or "")
 
 
 # ---------------------------------------------------------------------------

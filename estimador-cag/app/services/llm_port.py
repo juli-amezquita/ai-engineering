@@ -50,6 +50,9 @@ class LLMError(RuntimeError):
         super().__init__(message)
         self.provider = provider
         self.status_code = status_code
+        # Lo que costaron las respuestas que llegaron y se descartaron antes de fallar, como una
+        # respuesta cortada: el proveedor las cobra aunque la llamada falle.
+        self.cost_usd = 0.0
 
 
 class ProviderUnavailableError(LLMError):
@@ -161,6 +164,12 @@ class CallUsage:
     # Lo que costaron las respuestas que llegaron completas y se descartaron antes de pasar al
     # respaldo, como una negativa o una respuesta cortada: el proveedor las cobra igual.
     discarded_cost_usd: float = 0.0
+    stop_reason: str = ""  # por qué terminó la respuesta, como lo dio el proveedor: "end_turn" o "STOP"
+    # La versión del system prompt, que se sube a mano cuando cambian sus instrucciones, y su huella
+    # (app/services/tracing.fingerprint), que cambia sola si cambia cualquier parte del texto, como
+    # el catálogo o las estimaciones de referencia.
+    prompt_version: str = ""
+    prompt_hash: str = ""
 
     @property
     def total_input_tokens(self) -> int:
@@ -202,10 +211,12 @@ class StructuredLLM(Protocol):
         *,
         label: str,
         on_text: TextCallback | None = None,
+        prompt_version: str = "",
     ) -> tuple[T, CallUsage]:
         """Pide la respuesta con el esquema `schema` y la devuelve validada, con su registro.
 
-        `label` nombra la llamada en el log y en las métricas. Con `on_text`, va pasando el texto
-        acumulado a medida que llega, y un texto vacío si la llamada vuelve a empezar.
+        `label` nombra la llamada en el log y en las métricas, y `prompt_version` dice qué versión
+        del system prompt se usó. Con `on_text`, va pasando el texto acumulado a medida que llega, y
+        un texto vacío si la llamada vuelve a empezar.
         """
         ...

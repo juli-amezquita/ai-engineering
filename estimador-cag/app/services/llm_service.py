@@ -40,7 +40,7 @@ from app.services.llm_port import (
     TextCallback,
     estimate_cost_usd,
 )
-from app.services.prompt_builder import build_system_prompt, build_user_message
+from app.services.prompt_builder import DRAFT_PROMPT_VERSION, build_system_prompt, build_user_message
 
 __all__ = [
     "CallUsage",
@@ -126,13 +126,18 @@ async def call_structured(
     schema: type[T],
     label: str,
     on_text: TextCallback | None = None,
+    *,
+    prompt_version: str = "",
 ) -> tuple[T, CallUsage]:
     """Una llamada con respuesta estructurada: el system prompt va en caché y la respuesta se valida.
 
     La usan el borrador, el inventario, las horas que faltan y el plan. `label` nombra la llamada en
-    el log y en las métricas. Los reintentos y el respaldo los decide el adaptador.
+    el log y en las métricas, y `prompt_version` dice qué versión del system prompt usa. Los
+    reintentos, el respaldo y el log de cada llamada los hace el adaptador.
     """
-    return await get_llm().call(system_prompt, user_message, schema, label=label, on_text=on_text)
+    return await get_llm().call(
+        system_prompt, user_message, schema, label=label, on_text=on_text, prompt_version=prompt_version
+    )
 
 
 def answered_by(calls: Sequence[CallUsage]) -> str:
@@ -169,5 +174,6 @@ async def generate_draft(transcription: str, scope_changes: str | None = None) -
         build_user_message(transcription, scope_changes),
         EstimationDraft,
         "Borrador",
+        prompt_version=DRAFT_PROMPT_VERSION,
     )
     return DraftResult(draft, answered_by((call,)), (call,), scope_changes)

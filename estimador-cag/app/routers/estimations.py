@@ -63,6 +63,7 @@ from app.services.llm_service import (
 from app.services.planning import InvalidDraftError, NotASoftwareProjectError
 from app.services.pricing import WARNING
 from app.services.scope_questions import ScopeAnswer, with_answers
+from app.services.tracing import estimation_scope
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +96,7 @@ def _usage(calls: tuple[CallUsage, ...]) -> TokenUsage:
 def _to_questions(review: ScopeReview) -> QuestionsResponse:
     calls = review.inventory.calls
     return QuestionsResponse(
+        estimation_id=review.estimation_id,
         questions=[
             ScopeQuestionOut(
                 id=question.id,
@@ -118,6 +120,7 @@ def _to_response(result: EstimationResult) -> EstimateResponse:
     statement = pricing.statement
     review = [line for line in result.hours.lines if line.kind == REVIEW] if result.hours else []
     return EstimateResponse(
+        estimation_id=result.estimation_id,
         estimation=result.internal_report,
         client_proposal=result.client_proposal,
         model=llm.model,
@@ -185,7 +188,9 @@ async def create_estimate(
     estimator: Annotated[Estimator, Depends(get_estimator)],
 ) -> EstimateResponse:
     answers = [ScopeAnswer(answer.question, answer.answer) for answer in request.answers]
-    result = await _run(estimator(request.transcription, with_answers(request.scope_changes, answers)))
+    estimation_id = str(request.estimation_id) if request.estimation_id else None
+    with estimation_scope(estimation_id):  # el estimador lo toma del contexto
+        result = await _run(estimator(request.transcription, with_answers(request.scope_changes, answers)))
     return _to_response(result)
 
 

@@ -19,6 +19,8 @@ from functools import lru_cache
 from app.schemas.inventory import MissingHours, ScopeInventory
 from app.services.catalog_hours import InventoryHours, inventory_hours, missing_hours
 from app.services.inventory_prompt import (
+    HOURS_PROMPT_VERSION,
+    INVENTORY_PROMPT_VERSION,
     build_hours_prompt,
     build_inventory_prompt,
     format_missing,
@@ -106,6 +108,7 @@ async def generate_inventory(
         ScopeInventory,
         label,
         on_text=watch(requirements_so_far, on_event),
+        prompt_version=INVENTORY_PROMPT_VERSION,
     )
     if inventory.is_software_project:  # si no lo es, la estimación se detiene después
         notify(requirements_so_far(inventory.model_dump()))
@@ -122,7 +125,7 @@ async def generate_inventory(
         f"{format_missing(missing, inventory.platform)}\n</requisitos_sin_horas>"
     )
     answer, hours_call = await call_structured(
-        get_hours_prompt(), message, MissingHours, "Horas que faltaban"
+        get_hours_prompt(), message, MissingHours, "Horas que faltaban", prompt_version=HOURS_PROMPT_VERSION
     )
     inventory = fill_hours(inventory, positions, answer)
     still_missing = [inventory.requirements[index].description for index in missing_hours(inventory)]

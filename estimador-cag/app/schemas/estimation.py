@@ -11,10 +11,14 @@ la consultora necesita de cada estimación:
 
 Antes de estimar se pueden pedir las preguntas para la consultora (`QuestionsResponse`) y mandar
 sus respuestas en `answers`: Python las escribe como cambios de alcance.
+
+Las dos responses traen `estimation_id`, el identificador que une en los logs las llamadas de una
+estimación. Si la estimación manda el que devolvieron las preguntas, las dos quedan unidas.
 """
 
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -72,6 +76,13 @@ class EstimateRequest(QuestionsRequest):
         max_length=40,
         description="Respuestas a las preguntas antes de estimar. Python las escribe como cambios de alcance",
     )
+    estimation_id: UUID | None = Field(
+        default=None,
+        description=(
+            "El que devolvió POST /api/v1/estimate/questions, para que las preguntas y la estimación "
+            "queden unidas en los logs. Sin él, la estimación lleva uno nuevo"
+        ),
+    )
 
 
 class TokenUsage(BaseModel):
@@ -101,6 +112,7 @@ class ScopeQuestionOut(BaseModel):
 
 
 class QuestionsResponse(BaseModel):
+    estimation_id: str = Field(description="El identificador de la estimación: une en los logs todas sus llamadas al modelo. Mándalo en POST /api/v1/estimate")
     questions: list[ScopeQuestionOut] = Field(description="Vacía si la reunión responde todo lo que hace falta")
     model: str
     provider: str
@@ -152,6 +164,7 @@ class EstimateSummary(BaseModel):
 
 
 class EstimateResponse(BaseModel):
+    estimation_id: str = Field(description="El identificador de la estimación: une en los logs todas sus llamadas al modelo")
     estimation: str = Field(
         description="Informe interno en Markdown. Confidencial: no se envía al cliente"
     )

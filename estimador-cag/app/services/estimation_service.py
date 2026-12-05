@@ -17,10 +17,18 @@ Antes de estimar, `review_scope` hace solo el inventario y arma las preguntas pa
 (app/services/scope_questions.py). Después, `estimate` recibe esa revisión y las respuestas. Si no
 hay respuestas, usa el mismo inventario y no hay otra llamada; si las hay, Python las escribe como
 cambios de alcance y el inventario se repite una vez con ellas.
+
+Cada estimación lleva un identificador (app/services/tracing.py) que une en el log todas sus
+llamadas al modelo, desde las preguntas hasta el informe. `review_scope` lo crea, y `estimate` usa
+el de la revisión, el que reciba o el que esté en curso. Al terminar, el log registra un resumen
+de la estimación, sin el texto de la transcripción ni de los informes.
 """
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+
+from app.logging_config import log_event
 
 from app.services.catalog_hours import InventoryHours, inventory_hours
 from app.services.formatting import number
@@ -28,7 +36,7 @@ from app.services.inventory_service import InventoryResult, generate_inventory
 from app.services.llm_service import DraftResult, model_warnings
 from app.services.plan_service import ensure_software, generate_draft_from_inventory
 from app.services.planning import build_plan
-from app.services.pricing import ProjectPricing, price_project
+from app.services.pricing import WARNING, ProjectPricing, price_project
 from app.services.progress import EventCallback, StepDone, StepStarted, plural
 from app.services.report_builder import build_client_proposal, build_internal_report
 from app.services.scope_questions import (
@@ -38,6 +46,9 @@ from app.services.scope_questions import (
     with_answers,
 )
 from app.services.scope_rules import scope_warnings
+from app.services.tracing import current_estimation_id, estimation_scope
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -47,6 +58,7 @@ class EstimationResult:
     pricing: ProjectPricing
     llm: DraftResult
     hours: InventoryHours | None = None  # de dónde sale cada hora, si hubo inventario
+    estimation_id: str = ""  # el que une sus llamadas en el log
 
 
 @dataclass(frozen=True)
@@ -56,15 +68,28 @@ class ScopeReview:
     inventory: InventoryResult
     questions: tuple[ScopeQuestion, ...]
     scope_changes: str | None = None  # los cambios de alcance con los que se hizo el inventario
+    estimation_id: str = ""  # la estimación que sigue a esta revisión lo reutiliza
 
 
 async def review_scope(
     transcription: str, scope_changes: str | None = None, on_event: EventCallback | None = None
 ) -> ScopeReview:
     """Solo el inventario, para preguntar antes de estimar. Si no es software, se detiene aquí."""
-    inventory_result = await generate_inventory(transcription, scope_changes, on_event)
-    ensure_software(inventory_result.inventory)
-    return ScopeReview(inventory_result, tuple(scope_questions(inventory_result.inventory)), scope_changes)
+    with estimation_scope() as estimation_id:
+        log_event(logger, "estimation.review.started")
+        try:
+            inventory_result = await generate_inventory(transcription, scope_changes, on_event)
+            ensure_software(inventory_result.inventory)
+        except Exception as error:
+            log_event(logger, "estimation.review.failed", logging.WARNING, error=type(error).__name__)
+            raise
+        questions = tuple(scope_questions(inventory_result.inventory))
+        calls = inventory_result.calls
+        log_event(
+            logger, "estimation.review.finished", questions=len(questions), calls=len(calls),
+            cost_usd=inventory_result.estimated_cost_usd, latency_ms=sum(call.latency_ms for call in calls),
+        )
+        return ScopeReview(inventory_result, questions, scope_changes, estimation_id)
 
 
 def estimate_from_draft(llm: DraftResult) -> EstimationResult:
@@ -82,6 +107,7 @@ def estimate_from_draft(llm: DraftResult) -> EstimationResult:
         pricing=pricing,
         llm=llm,
         hours=hours,
+        estimation_id=current_estimation_id() or "",
     )
 
 
@@ -92,12 +118,38 @@ async def estimate(
     *,
     review: ScopeReview | None = None,
     answers: Sequence[ScopeAnswer] = (),
+    estimation_id: str | None = None,
 ) -> EstimationResult:
     """La estimación completa. `scope_changes` son los cambios de alcance de la consultora.
 
     Con `review`, parte de esa revisión: si las respuestas no cambian nada, usa su inventario; si
-    cambian algo, lo repite con ellas, y las llamadas de la revisión cuentan en el costo.
+    cambian algo, lo repite con ellas, y las llamadas de la revisión cuentan en el costo. El
+    identificador es `estimation_id`, el de la revisión o el que esté en curso, en ese orden.
     """
+    with estimation_scope(estimation_id or (review.estimation_id if review else None)):
+        log_event(logger, "estimation.started", from_review=review is not None, answers=len(answers))
+        try:
+            result = await _estimate(transcription, scope_changes, on_event, review, answers)
+        except Exception as error:
+            log_event(logger, "estimation.failed", logging.WARNING, error=type(error).__name__)
+            raise
+        llm, pricing = result.llm, result.pricing
+        log_event(
+            logger, "estimation.finished", calls=len(llm.calls), providers=llm.provider,
+            cost_usd=llm.estimated_cost_usd, latency_ms=llm.latency_ms, base_hours=pricing.base_hours,
+            weeks=pricing.plan.duration_weeks, price_usd=pricing.statement.price,
+            warnings=sum(1 for check in pricing.checks if check.status == WARNING),
+        )
+        return result
+
+
+async def _estimate(
+    transcription: str,
+    scope_changes: str | None,
+    on_event: EventCallback | None,
+    review: ScopeReview | None,
+    answers: Sequence[ScopeAnswer],
+) -> EstimationResult:
     changes = with_answers(scope_changes, answers)
     if review is not None and changes == review.scope_changes:
         llm = await generate_draft_from_inventory(

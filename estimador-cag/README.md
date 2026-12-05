@@ -139,13 +139,15 @@ Si no tienes una API key, en [`ejemplos-de-salida/`](ejemplos-de-salida/) está 
 | `transcription` | La transcripción de la reunión, de 50 a 200,000 caracteres. Es obligatoria |
 | `scope_changes` | Los cambios o aclaraciones de alcance que decide la consultora, hasta 20,000 caracteres. Es opcional y manda sobre la transcripción |
 | `answers` | Las respuestas a las preguntas de `POST /api/v1/estimate/questions`: hasta 40, cada una con `question` y `answer`. Es opcional; Python las escribe como cambios de alcance |
+| `estimation_id` | El identificador que devolvió `POST /api/v1/estimate/questions`, para que las preguntas y la estimación queden unidas en los logs. Es opcional; sin él, la estimación lleva uno nuevo |
 
-`POST /api/v1/estimate/questions` recibe `transcription` y `scope_changes`, y devuelve `questions`, con `id`, `kind` (`reunion` si la dejó abierta la reunión, `dato` si es un dato que falta), `question`, `options` y `not_estimated_until_answered`, además del modelo, los tokens, el costo y el tiempo de esa llamada.
+`POST /api/v1/estimate/questions` recibe `transcription` y `scope_changes`, y devuelve `estimation_id` y `questions`, con `id`, `kind` (`reunion` si la dejó abierta la reunión, `dato` si es un dato que falta), `question`, `options` y `not_estimated_until_answered`, además del modelo, los tokens, el costo y el tiempo de esa llamada.
 
 `POST /api/v1/estimate` devuelve:
 
 | Campo | Qué lleva |
 |---|---|
+| `estimation_id` | El identificador de la estimación, el que une en los logs todas sus llamadas al modelo |
 | `estimation` | El informe interno, en Markdown. Es confidencial y no se envía al cliente |
 | `client_proposal` | La propuesta de valor y de negocio para el cliente, en Markdown |
 | `model`, `provider` | El modelo y el proveedor que respondieron |
@@ -174,6 +176,7 @@ estimador-cag/
 ├── app/
 │   ├── main.py                    # la app FastAPI, /health, Swagger y la configuración al arrancar
 │   ├── config.py                  # las variables de entorno, con Pydantic BaseSettings
+│   ├── logging_config.py          # los logs en JSON, una línea por evento, sin el texto de las transcripciones
 │   ├── routers/
 │   │   └── estimations.py         # POST /api/v1/estimate y sus códigos de error
 │   ├── adapters/
@@ -187,6 +190,7 @@ estimador-cag/
 │   ├── services/
 │   │   ├── estimation_service.py  # encadena el modelo, el cronograma, el precio y los informes
 │   │   ├── llm_port.py            # el puerto del LLM: la llamada, sus errores, sus precios y su registro
+│   │   ├── tracing.py             # el identificador que une las llamadas de una estimación y la huella de cada prompt
 │   │   ├── llm_service.py         # la llamada estructurada que usan los servicios, a través del puerto
 │   │   ├── inventory_service.py   # la primera llamada: el inventario de alcance
 │   │   ├── inventory_prompt.py    # el system prompt del inventario: reglas y catálogo, sin horas
@@ -368,6 +372,7 @@ uv run pytest
 Los tests no usan la clave real ni llaman a la API de ningún proveedor: fijan una clave falsa, no leen el `.env` y simulan las APIs de Anthropic y de Gemini por HTTP, o reemplazan el estimador por uno simulado. Como la simulación está en HTTP, el adaptador, PydanticAI y los SDK funcionan como en producción. Comprueban:
 
 - la estructura de carpetas, que `.env` esté ignorado por git, que no haya claves en el código y que solo el adaptador importe los SDK;
+- los logs: que cada evento sea una línea JSON, que todas las llamadas de una estimación lleven el mismo identificador, también con dos estimaciones en paralelo y entre las preguntas y la estimación de la API, que ningún log lleve el texto de la transcripción ni de las respuestas, y que una llamada que falla registre lo que costó;
 - la política de respaldo, una prueba por cada caso: qué errores pasan al respaldo, cuáles se reintentan en el mismo proveedor y cuáles fallan sin respaldo, el costo de lo que se descartó, el registro de quién respondió y la alerta del informe interno;
 - que Python reproduzca los precios de las tres estimaciones de referencia y que la propuesta sume el precio sin mostrar costos ni márgenes;
 - la forma de la llamada al modelo, su tiempo de espera, el reintento cuando la respuesta deja de llegar y el rechazo de respuestas cortadas, rechazadas o que no cumplen el esquema;
@@ -407,7 +412,15 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 - **En el streaming se ve lo que escribe el modelo, pero legible.** El ejercicio pide ver la estimación "escribiéndose" token a token, y el modelo no escribe el informe: devuelve JSON y el informe lo arma Python al final. Mostrar ese JSON sería ilegible, y una tercera llamada para redactar un resumen costaría más tiempo y podría cambiar cifras. Por eso `app/services/progress.py` lee el JSON mientras llega, aunque esté incompleto, y la interfaz muestra los requisitos y la propuesta de valor a medida que el modelo los escribe. Es el texto real del modelo, sin llamadas extra, y deja ver desde el principio cómo leyó el alcance. Los mismos avisos servirán para el endpoint con streaming de la clase. La API y el evaluador no los piden, y su estimación es la misma.
 - **Tres minutos sin datos y la llamada se da por colgada.** El SDK de Anthropic espera 600 segundos sin recibir datos, y en una tanda del evaluador cuatro de diez llamadas tardaron 10 minutos en fallar (`evals/resultados/2026-11-25_131801_estimacion-con-plazo`). Tampoco puede ser un tiempo corto, porque mientras el modelo piensa la API no manda nada: en una estimación medida, ese silencio duró 23 y 25 segundos. Con 180 segundos (`LLM_TIMEOUT_SECONDS`), una llamada colgada falla a los 3 minutos y cabe incluso una respuesta que use pensando los 32,000 tokens de `max_tokens`. Si la respuesta deja de llegar, el adaptador la repite una vez y después pasa al respaldo. Si no hay respaldo, o también se cuelga, la API responde 504. Cada llamada registra cuántas veces se repitió (`retries`).
 - **La configuración se carga tarde.** Importar la app no necesita la clave, pero el servidor no arranca sin ella.
-- **Los logs no guardan las transcripciones.** `LOG_LEVEL` solo afecta a la aplicación, y las librerías solo muestran advertencias, para que las transcripciones, que traen datos de empleados, no terminen en el log.
+- **Los logs, en JSON y sin las transcripciones.** Cada evento es una línea JSON (`app/logging_config.py`), así que se pueden filtrar las líneas de una estimación o sumar sus costos sin leer texto libre. Cada llamada al modelo deja un evento al empezar, uno por cada intento que falla y uno al terminar o al fallar del todo, con el proveedor y el modelo que respondieron, los tokens, el costo, el tiempo, el motivo de fin, el motivo del respaldo y la versión y la huella del system prompt. Por ejemplo:
+
+  ```json
+  {"ts": "2026-12-04T22:50:57.304+00:00", "level": "INFO", "logger": "app.adapters.pydantic_ai_llm", "event": "llm.call.finished", "estimation_id": "84d4da7a-…", "call_id": "ef439dadec6c", "label": "Plan", "prompt_version": "plan-v1", "prompt_hash": "9c1e…", "provider": "anthropic", "model": "claude-haiku-5-5", "cache_read_tokens": 20639, "output_tokens": 9000, "cost_usd": 0.0071, "latency_ms": 38565, "stop_reason": "end_turn", "fallback_reason": null}
+  ```
+
+  Las transcripciones traen datos de empleados, así que en el log no entra ni su texto ni el de las respuestas, y de una excepción solo se registra el tipo, porque su mensaje puede citar la respuesta del modelo. `LOG_LEVEL` solo afecta a la aplicación, y las librerías solo muestran advertencias.
+- **Un identificador por estimación, creado en el servicio.** `app/services/tracing.py` lo crea al empezar la estimación y lo lleva en el contexto de la tarea, así que el endpoint y Streamlit, que no pasa por HTTP, lo comparten, y cada log escrito dentro lo lleva solo. La API lo devuelve en `estimation_id`, la interfaz lo muestra en "Cómo se armó" y el evaluador lo guarda en cada llamada. En el bloque 3 será también la clave de la estimación guardada.
+- **La versión y la huella de cada system prompt.** Cada uno lleva una versión escrita en el código (`inventario-v1`, `horas-v1`, `plan-v1` y `borrador-v1`), que se sube a mano cuando cambian sus instrucciones, y una huella, los primeros 12 caracteres de su SHA-256, que cambia sola si cambia cualquier parte del texto, como el catálogo o las referencias. Así se sabe qué prompt usó cada llamada sin guardarlo en el log.
 
 ## Limitaciones conocidas
 

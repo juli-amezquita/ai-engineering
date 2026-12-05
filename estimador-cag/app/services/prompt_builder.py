@@ -84,6 +84,11 @@ cada una.
 - `open_scope_questions` son los puntos del alcance que la reunión dejó sin decidir."""
 
 
+# La versión de las instrucciones de este system prompt. Súbela a mano cuando cambies su texto. Si
+# cambia otra parte del prompt, como el catálogo o las referencias, cambia su huella y no su versión:
+# las dos van en el log de cada llamada (app/services/tracing.py).
+DRAFT_PROMPT_VERSION = "borrador-v1"
+
 def build_rules() -> str:
     """Reglas y restricciones, generadas con los mismos datos que el modelo de costos."""
     roles = ", ".join(ROLES)

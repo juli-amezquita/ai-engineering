@@ -43,6 +43,7 @@ import streamlit as st
 from pydantic import ValidationError
 
 from app.config import get_settings
+from app.logging_config import configure_logging
 from app.context.examples import ESTIMATION_EXAMPLES
 from app.schemas.estimation import QuestionsRequest
 from app.services.estimation_service import ScopeReview, estimate, review_scope
@@ -361,6 +362,7 @@ def run_estimate(pending: dict, answers: list[ScopeAnswer]) -> dict | None:
         "client_proposal": result.client_proposal,
         "steps": [*pending["steps"], *view.steps],
         "seconds": pending["seconds"] + seconds,
+        "estimation_id": result.estimation_id,
     }
 
 
@@ -371,6 +373,8 @@ def show(estimation: dict) -> None:
         st.text(estimation["transcription"])
     with st.expander(f"Cómo se armó · {estimation['seconds']} segundos"):
         st.markdown(markdown(steps_markdown(estimation["steps"])), unsafe_allow_html=True)
+        if estimation.get("estimation_id"):
+            st.caption(f"Identificador para buscarla en los logs: `{estimation['estimation_id']}`")
     if estimation["answers"]:
         with st.expander(f"Respuestas antes de estimar · {len(estimation['answers'])}"):
             lines = [f"- {question} **{answer}**" for question, answer in estimation["answers"]]
@@ -391,7 +395,7 @@ st.caption(
 )
 
 try:
-    get_settings()  # si falta la API key, la interfaz no se abre, como el servidor
+    configure_logging(get_settings().LOG_LEVEL)  # si falta la API key, la interfaz no se abre, como el servidor
 except ValidationError as error:
     st.error(error.errors()[0]["msg"].removeprefix("Value error, "))
     st.stop()

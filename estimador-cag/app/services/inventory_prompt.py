@@ -142,6 +142,12 @@ def format_catalog() -> str:
     return "\n".join(blocks)
 
 
+# La versión de las instrucciones de este system prompt. Súbela a mano cuando cambies su texto. Si
+# cambia otra parte del prompt, como el catálogo o las referencias, cambia su huella y no su versión:
+# las dos van en el log de cada llamada (app/services/tracing.py).
+INVENTORY_PROMPT_VERSION = "inventario-v1"
+HOURS_PROMPT_VERSION = "horas-v1"
+
 def build_inventory_prompt() -> str:
     platforms = "; ".join(f"{key} ({name})" for key, name in PLATFORM_NAMES.items())
     conventions = "\n".join(f"- {convention}" for convention in CONVENTIONS)
