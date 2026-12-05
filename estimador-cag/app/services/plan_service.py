@@ -68,7 +68,6 @@ async def generate_draft_from_inventory(
     *,
     inventory_result: InventoryResult | None = None,
     earlier_calls: tuple[CallUsage, ...] = (),
-    inventory_label: str = "Inventario",
 ) -> DraftResult:
     """El borrador en dos llamadas. Si el inventario dice que no es software, no hay segunda.
 
@@ -77,7 +76,7 @@ async def generate_draft_from_inventory(
     """
     notify = on_event or (lambda event: None)
     if inventory_result is None:
-        inventory_result = await generate_inventory(transcription, scope_changes, on_event, inventory_label)
+        inventory_result = await generate_inventory(transcription, scope_changes, on_event)
     inventory = inventory_result.inventory
     ensure_software(inventory)
     hours = inventory_hours(inventory)

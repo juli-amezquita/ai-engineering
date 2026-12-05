@@ -1,0 +1,28 @@
+# PostgreSQL para guardar las estimaciones. FastAPI y Streamlit siguen corriendo fuera de Docker.
+#
+#   docker compose up -d     arranca PostgreSQL en segundo plano
+#   docker compose down      lo para; las estimaciones quedan en el volumen postgres_data
+#
+# Los valores por defecto son solo para desarrollo, en esta máquina. Se pueden cambiar con
+# POSTGRES_USER, POSTGRES_PASSWORD y POSTGRES_DB, y DATABASE_URL tiene que coincidir con ellos.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-estimator}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-estimator_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-estimations}
+    ports:
+      - "127.0.0.1:5432:5432"  # solo desde esta máquina, no desde la red local
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # La primera vez que arranca, crea también la base de los tests (estimations_test)
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:

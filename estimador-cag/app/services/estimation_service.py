@@ -1,6 +1,7 @@
 """Orquestación de una estimación: modelo → planificación → precio → informes.
 
-Es lo que llama el router. Cada capa hace una sola cosa:
+Lo llaman el historial (app/services/estimation_runs.py), que usa el router, y la interfaz. Cada
+capa hace una sola cosa:
 - plan_service: el modelo hace el inventario de alcance, Python calcula las horas con el catálogo
   y el modelo organiza las etapas y redacta la propuesta; el resultado es un borrador en JSON;
 - planning: Python valida el borrador y arma un cronograma en el que nadie pasa del 100 %;
@@ -22,10 +23,14 @@ Cada estimación lleva un identificador (app/services/tracing.py) que une en el 
 llamadas al modelo, desde las preguntas hasta el informe. `review_scope` lo crea, y `estimate` usa
 el de la revisión, el que reciba o el que esté en curso. Al terminar, el log registra un resumen
 de la estimación, sin el texto de la transcripción ni de los informes.
+
+Para el historial (app/services/estimation_runs.py), `estimate` avisa con `on_inventory` cuando
+termina el inventario con las respuestas, antes del plan, para que quede guardado. Si después el
+plan falla, el reintento lo devuelve en `inventory` y solo se repite el plan.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from app.logging_config import log_event
@@ -49,6 +54,11 @@ from app.services.scope_rules import scope_warnings
 from app.services.tracing import current_estimation_id, estimation_scope
 
 logger = logging.getLogger(__name__)
+
+ANSWERED_INVENTORY = "Inventario con las respuestas"
+
+# Recibe el inventario con las respuestas en cuanto termina, antes del plan.
+InventoryCallback = Callable[[InventoryResult], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -119,17 +129,25 @@ async def estimate(
     review: ScopeReview | None = None,
     answers: Sequence[ScopeAnswer] = (),
     estimation_id: str | None = None,
+    inventory: InventoryResult | None = None,
+    on_inventory: InventoryCallback | None = None,
 ) -> EstimationResult:
     """La estimación completa. `scope_changes` son los cambios de alcance de la consultora.
 
     Con `review`, parte de esa revisión: si las respuestas no cambian nada, usa su inventario; si
     cambian algo, lo repite con ellas, y las llamadas de la revisión cuentan en el costo. El
     identificador es `estimation_id`, el de la revisión o el que esté en curso, en ese orden.
+
+    `inventory` es un inventario con las respuestas que ya se hizo, en un intento que falló: si
+    se hizo con los mismos cambios de alcance, se usa en lugar de repetirlo. `on_inventory` recibe
+    el inventario con las respuestas en cuanto termina, antes del plan.
     """
     with estimation_scope(estimation_id or (review.estimation_id if review else None)):
         log_event(logger, "estimation.started", from_review=review is not None, answers=len(answers))
         try:
-            result = await _estimate(transcription, scope_changes, on_event, review, answers)
+            result = await _estimate(
+                transcription, scope_changes, on_event, review, answers, inventory, on_inventory
+            )
         except Exception as error:
             log_event(logger, "estimation.failed", logging.WARNING, error=type(error).__name__)
             raise
@@ -149,19 +167,24 @@ async def _estimate(
     on_event: EventCallback | None,
     review: ScopeReview | None,
     answers: Sequence[ScopeAnswer],
+    inventory: InventoryResult | None,
+    on_inventory: InventoryCallback | None,
 ) -> EstimationResult:
     changes = with_answers(scope_changes, answers)
-    if review is not None and changes == review.scope_changes:
+    if review is None:
+        llm = await generate_draft_from_inventory(transcription, changes, on_event)
+    elif changes == review.scope_changes:
         llm = await generate_draft_from_inventory(
             transcription, changes, on_event, inventory_result=review.inventory
         )
-    elif review is not None:
-        llm = await generate_draft_from_inventory(
-            transcription, changes, on_event,
-            earlier_calls=review.inventory.calls, inventory_label="Inventario con las respuestas",
-        )
     else:
-        llm = await generate_draft_from_inventory(transcription, changes, on_event)
+        if inventory is None or inventory.scope_changes != changes:
+            inventory = await generate_inventory(transcription, changes, on_event, ANSWERED_INVENTORY)
+            if on_inventory is not None:
+                await on_inventory(inventory)
+        llm = await generate_draft_from_inventory(
+            transcription, changes, on_event, inventory_result=inventory, earlier_calls=review.inventory.calls
+        )
     if on_event is None:
         return estimate_from_draft(llm)
     on_event(StepStarted("precio"))

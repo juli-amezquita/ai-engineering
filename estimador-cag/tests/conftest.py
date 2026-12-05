@@ -6,9 +6,16 @@
   funcionan como en producción, pero cada petición llega a una función que la guarda y responde lo
   que se le dé, en orden. Las respuestas llegan en streaming, en fragmentos, como las reales.
   `fake_gemini` además pone una clave falsa de Gemini, así que activa el respaldo.
+- `open_repository` prueba el historial con los dos repositorios: en memoria siempre, y en
+  PostgreSQL si hay `TEST_DATABASE_URL` (en el entorno o en el `.env`, lo único que se lee de él).
+  Esos tests van marcados como `integration` y vacían la tabla, así que la base tiene que terminar
+  en `_test`.
 """
 
+import asyncio
 import json
+import os
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import httpx2
@@ -18,8 +25,14 @@ from pydantic import BaseModel
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 
+from dotenv import dotenv_values
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+
+from app.adapters.memory_repository import InMemoryEstimationRepository
+from app.adapters.postgres_repository import PostgresEstimationRepository, asyncpg_url
 from app.adapters.pydantic_ai_llm import build_llm, sent_schema
-from app.config import Settings, get_settings
+from app.config import ENV_FILE, Settings, get_settings
 from app.context.examples import ESTIMATION_EXAMPLES
 from app.services import llm_service
 
@@ -36,7 +49,8 @@ def isolated_settings(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "claude-haiku-5-5")
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("LOG_LEVEL", "INFO")
-    for name in ("GEMINI_API_KEY", "LLM_FALLBACK_MODEL", "USE_VERTEX_AI", "GCP_PROJECT_ID", "GCP_LOCATION"):
+    for name in ("GEMINI_API_KEY", "LLM_FALLBACK_MODEL", "USE_VERTEX_AI", "GCP_PROJECT_ID", "GCP_LOCATION",
+                 "DATABASE_URL", "RETENTION_DAYS"):
         monkeypatch.delenv(name, raising=False)
     get_settings.cache_clear()
     REAL_GET_LLM.cache_clear()
@@ -280,3 +294,68 @@ def fake_gemini(fake_apis, monkeypatch):
         return fake_apis.apis["google"]
 
     return use
+
+
+# ---------------------------------------------------------------------------
+# El repositorio
+# ---------------------------------------------------------------------------
+
+
+def integration_database_url() -> str | None:
+    """La base de los tests contra PostgreSQL, del entorno o del .env; None si no hay."""
+    return os.environ.get("TEST_DATABASE_URL") or dotenv_values(ENV_FILE).get("TEST_DATABASE_URL") or None
+
+
+@pytest.fixture
+def postgres_url() -> str:
+    url = integration_database_url()
+    if url is None:
+        pytest.skip("Sin TEST_DATABASE_URL: los tests contra PostgreSQL se saltan")
+    if not (make_url(asyncpg_url(url)).database or "").endswith("_test"):
+        pytest.skip("TEST_DATABASE_URL tiene que ser una base que termine en _test, porque los tests vacían la tabla")
+    return url
+
+
+async def empty_postgres(url: str) -> PostgresEstimationRepository:
+    """Se conecta, crea la tabla si no existe y la vacía."""
+    repository = await PostgresEstimationRepository.connect(url)
+    async with repository.engine.begin() as connection:
+        await connection.execute(text("TRUNCATE estimation_runs"))
+    return repository
+
+
+@pytest.fixture(params=["memoria", pytest.param("postgres", marks=pytest.mark.integration)])
+def open_repository(request):
+    """Abre un repositorio vacío. Va dentro de cada `asyncio.run`, porque las conexiones de
+    asyncpg viven en el bucle de eventos que las creó."""
+    if request.param == "memoria":
+        async def memory() -> InMemoryEstimationRepository:
+            return InMemoryEstimationRepository()
+        return memory
+    url = request.getfixturevalue("postgres_url")
+    return lambda: empty_postgres(url)
+
+
+def with_repository(open_repository, scenario):
+    """Corre `scenario(repository)` con un repositorio vacío, y lo cierra al terminar."""
+    async def main():
+        repository = await open_repository()
+        try:
+            return await scenario(repository)
+        finally:
+            await repository.close()
+
+    return asyncio.run(main())
+
+
+class Clock:
+    """Un reloj que el test mueve a mano, para la retención y el bloqueo que se queda colgado."""
+
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, **delta: float) -> None:
+        self.now += timedelta(**delta)

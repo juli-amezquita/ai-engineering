@@ -28,6 +28,14 @@ REQUIRED = [
     "app/services/tracing.py",
     "app/adapters/__init__.py",
     "app/adapters/pydantic_ai_llm.py",
+    "app/adapters/postgres_repository.py",
+    "app/adapters/memory_repository.py",
+    "app/services/repository_port.py",
+    "app/services/estimation_runs.py",
+    "app/services/documents.py",
+    "app/services/responses.py",
+    "docker-compose.yml",
+    "docker/postgres-init/01-test-database.sql",
     "app/services/prompt_builder.py",
     "app/context/__init__.py",
     "app/context/examples.py",
@@ -38,6 +46,7 @@ REQUIRED = [
 ENV_VARIABLES = [
     "LLM_MODEL", "LLM_FALLBACK_MODEL", "LLM_TIMEOUT_SECONDS", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
     "USE_VERTEX_AI", "GCP_PROJECT_ID", "GCP_LOCATION", "APP_ENV", "LOG_LEVEL",
+    "DATABASE_URL", "RETENTION_DAYS", "TEST_DATABASE_URL",
 ]
 
 
@@ -86,6 +95,26 @@ def test_only_the_adapter_imports_the_sdks():
     ]
     assert offenders == []
     assert SDK_IMPORT.search(ADAPTER.read_text(encoding="utf-8"))
+
+
+POSTGRES_ADAPTER = ROOT / "app" / "adapters" / "postgres_repository.py"
+DATABASE_IMPORT = re.compile(r"^\s*(import|from)\s+(sqlalchemy|asyncpg)\b", re.MULTILINE)
+
+
+def test_only_the_postgres_adapter_imports_sqlalchemy():
+    """Detrás del puerto del repositorio: el servicio no sabe dónde se guardan las estimaciones."""
+    files = [*(ROOT / "app").rglob("*.py"), *(ROOT / "evals").rglob("*.py"), ROOT / "streamlit_app.py"]
+    offenders = [
+        str(path.relative_to(ROOT)) for path in files
+        if path != POSTGRES_ADAPTER and DATABASE_IMPORT.search(path.read_text(encoding="utf-8"))
+    ]
+    assert offenders == []
+    assert DATABASE_IMPORT.search(POSTGRES_ADAPTER.read_text(encoding="utf-8"))
+
+
+def test_postgres_only_listens_on_this_machine():
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert '"127.0.0.1:5432:5432"' in compose and '"5432:5432"' not in compose
 
 
 def test_importing_the_app_does_not_need_an_api_key():

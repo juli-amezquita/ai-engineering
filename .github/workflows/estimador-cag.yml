@@ -1,5 +1,7 @@
 # Pipeline del estimador: valida la estructura del proyecto y que el servicio funcione.
 # No llama a la API del proveedor: los tests usan un cliente simulado y una clave falsa.
+# Levanta un PostgreSQL de un solo uso para los tests de integración y para arrancar el servidor
+# con la base de datos.
 name: estimador-cag
 
 on:
@@ -20,10 +22,23 @@ jobs:
     defaults:
       run:
         working-directory: estimador-cag
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: estimator
+          POSTGRES_PASSWORD: estimator_ci  # solo existe mientras corre el pipeline
+          POSTGRES_DB: estimations_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U estimator -d estimations_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       # Clave falsa: config.py exige una para arrancar, pero ningún paso llama a la API.
       ANTHROPIC_API_KEY: sk-ant-clave-falsa-para-ci
       LOG_LEVEL: INFO
+      # Con ella corren también los tests marcados como integration, contra PostgreSQL
+      TEST_DATABASE_URL: postgresql+asyncpg://estimator:estimator_ci@localhost:5432/estimations_test
     steps:
       - uses: actions/checkout@v4
 
@@ -36,10 +51,12 @@ jobs:
       - name: Instalar las dependencias exactas de uv.lock
         run: uv sync --locked
 
-      - name: Tests de estructura, cálculos, servicio del LLM y API
+      - name: Tests de estructura, cálculos, servicio del LLM, API e integración con PostgreSQL
         run: uv run pytest -q
 
-      - name: Arrancar el servidor y comprobar /health y /docs
+      - name: Arrancar el servidor con PostgreSQL y comprobar /health, /docs y el historial
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}  # al arrancar crea la tabla si no existe
         run: |
           # Con el Python del entorno y no con `uv run`: un proceso de uv vivo bloquea la caché,
           # y la limpieza final de setup-uv (uv cache prune) espera 5 minutos y falla.
@@ -52,6 +69,7 @@ jobs:
           done
           cat uvicorn.log
           # "provider" asegura que responde este servicio y no otro que escuche en el puerto
-          curl -sf http://localhost:8000/health | tee /dev/stderr | grep -q '"status":"ok".*"provider":"anthropic"'
+          curl -sf http://localhost:8000/health | tee /dev/stderr | grep -q '"status":"ok".*"provider":"anthropic".*"database":"postgres"'
           curl -sf -o /dev/null http://localhost:8000/docs
           curl -sf http://localhost:8000/openapi.json | grep -q '/api/v1/estimate'
+          curl -sf http://localhost:8000/api/v1/estimates | grep -q '"estimations"'

@@ -10,6 +10,10 @@ se apaga aunque haya clave, por ejemplo para medir un modelo solo con el evaluad
 
 Con `USE_VERTEX_AI=true`, los dos modelos se piden a través de Vertex AI, con las credenciales de
 Google Cloud de la máquina (Application Default Credentials) en lugar de las API keys.
+
+Las estimaciones se guardan en la PostgreSQL de `DATABASE_URL`. Sin ella, se guardan en memoria y
+se pierden al apagar el servidor, así que en producción es obligatoria. Cada estimación se borra a
+los `RETENTION_DAYS` días, porque la transcripción trae datos de empleados.
 """
 
 from functools import lru_cache
@@ -61,6 +65,11 @@ class Settings(BaseSettings):
     GCP_PROJECT_ID: str | None = None
     GCP_LOCATION: str | None = None
 
+    # Base de datos: postgresql+asyncpg://usuario:contraseña@servidor:puerto/base. SecretStr porque
+    # lleva la contraseña.
+    DATABASE_URL: SecretStr | None = None
+    RETENTION_DAYS: int = Field(default=90, gt=0)  # días que se guarda cada estimación
+
     # Aplicación
     APP_ENV: Literal["development", "staging", "production"] = "development"
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "DEBUG"
@@ -98,7 +107,16 @@ class Settings(BaseSettings):
                 f"Falta {name}, obligatoria con LLM_MODEL={self.LLM_MODEL}. "
                 "Defínela en .env (ver .env.example)."
             )
+        if self.APP_ENV == "production" and self.database_url is None:
+            raise ValueError("En producción hace falta DATABASE_URL: en memoria, las estimaciones se pierden al apagar.")
         return self
+
+    @property
+    def database_url(self) -> str | None:
+        """La URL de PostgreSQL, o None para guardar en memoria."""
+        if self.DATABASE_URL is None or not self.DATABASE_URL.get_secret_value().strip():
+            return None
+        return self.DATABASE_URL.get_secret_value().strip()
 
 
 @lru_cache

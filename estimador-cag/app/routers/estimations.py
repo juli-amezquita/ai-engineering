@@ -1,22 +1,29 @@
-"""Endpoints de estimación: las preguntas antes de estimar y la estimación.
+"""Endpoints de estimación: las preguntas, la estimación y el historial.
 
-- `POST /api/v1/estimate/questions` hace solo el inventario y devuelve lo que hay que preguntarle a
-  la consultora: lo que la reunión dejó abierto y los datos que faltan.
-- `POST /api/v1/estimate` recibe la transcripción y, si las hay, las respuestas, y devuelve la
-  estimación. Python escribe las respuestas como cambios de alcance, así que la consultora nunca
-  redacta instrucciones para el modelo. Es una sola petición sin estado: con respuestas, el
-  inventario se repite con ellas.
+- `POST /api/v1/estimate/questions` hace solo el inventario, guarda la estimación y devuelve su
+  `estimation_id` con lo que hay que preguntarle a la consultora: lo que la reunión dejó abierto y
+  los datos que faltan.
+- `POST /api/v1/estimate` recibe ese `estimation_id` con las respuestas y devuelve la estimación,
+  sin volver a recibir la transcripción. Python escribe las respuestas como cambios de alcance, así
+  que la consultora nunca redacta instrucciones para el modelo.
+- `GET /api/v1/estimates` es el historial, y `GET /api/v1/estimates/{id}` una estimación completa.
+- `POST /api/v1/estimates/{id}/retry` reintenta una que falló, desde donde falló.
+- `DELETE /api/v1/estimates/{id}` la borra, con su transcripción.
 
-El router solo hace de capa HTTP: valida el request, llama al servicio de estimación, arma la
-response y traduce cada fallo a un código HTTP. El prefijo /api/v1 lo pone main.py.
+El router solo hace de capa HTTP: valida el request, llama al historial
+(app/services/estimation_runs.py) y traduce cada fallo a un código HTTP. El prefijo /api/v1 lo pone
+main.py.
 
 El estimador y la revisión se inyectan con `Depends`, así los tests los sustituyen con
-`app.dependency_overrides` y prueban los endpoints sin llamar al modelo ni tener una API key.
+`app.dependency_overrides` y prueban los endpoints sin llamar al modelo ni tener una API key. El
+repositorio es el que abrió main.py al arrancar.
 
 | Situación | Código |
 |---|---|
-| El body no trae una transcripción válida (FastAPI) | 422 |
+| El body no es válido, por ejemplo una transcripción vacía o un identificador que no es UUID (FastAPI) | 422 |
 | La transcripción no describe un proyecto de software | 422 |
+| No existe la estimación, o ya se borró | 404 |
+| La estimación está en curso, ya está completa, o no se puede reintentar porque no falló | 409 |
 | El modelo devolvió algo que no sirve como estimación | 502 |
 | El proveedor está saturado, limita las peticiones o no responde, y el respaldo tampoco | 503 |
 | El proveedor tardó demasiado | 504 |
@@ -28,49 +35,44 @@ sabe qué proveedor respondió.
 """
 
 import logging
-from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from collections.abc import Awaitable
 from typing import Annotated, TypeVar
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
+from app.config import get_settings
 from app.schemas.estimation import (
     ErrorResponse,
     EstimateRequest,
     EstimateResponse,
-    EstimateSummary,
+    EstimationDetail,
+    HistoryResponse,
     QuestionsRequest,
     QuestionsResponse,
-    ScopeQuestionOut,
-    TokenUsage,
 )
-from app.services.catalog_hours import REVIEW
-from app.services.estimation_service import (
-    EstimationResult,
-    ScopeReview,
-    estimate,
-    review_scope,
+from app.services.estimation_runs import (
+    EstimationConflictError,
+    EstimationNotFoundError,
+    EstimationRuns,
+    Estimator,
+    Reviewer,
 )
+from app.services.estimation_service import estimate, review_scope
 from app.services.llm_service import (
-    CallUsage,
     EstimationError,
     ProviderAuthError,
     ProviderRequestError,
     ProviderTimeoutError,
     ProviderUnavailableError,
-    answered_by,
 )
 from app.services.planning import InvalidDraftError, NotASoftwareProjectError
-from app.services.pricing import WARNING
-from app.services.scope_questions import ScopeAnswer, with_answers
-from app.services.tracing import estimation_scope
+from app.services.scope_questions import ScopeAnswer
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Estimaciones"])
 
-Estimator = Callable[[str, str | None], Awaitable[EstimationResult]]
-Reviewer = Callable[[str, str | None], Awaitable[ScopeReview]]
 T = TypeVar("T")
 
 
@@ -84,83 +86,25 @@ def get_reviewer() -> Reviewer:
     return review_scope
 
 
-def _usage(calls: tuple[CallUsage, ...]) -> TokenUsage:
-    return TokenUsage(
-        input_tokens=sum(call.input_tokens for call in calls),
-        cache_creation_input_tokens=sum(call.cache_creation_input_tokens for call in calls),
-        cache_read_input_tokens=sum(call.cache_read_input_tokens for call in calls),
-        output_tokens=sum(call.output_tokens for call in calls),
-    )
+def get_runs(
+    request: Request,
+    reviewer: Annotated[Reviewer, Depends(get_reviewer)],
+    estimator: Annotated[Estimator, Depends(get_estimator)],
+) -> EstimationRuns:
+    """El historial, con el repositorio que abrió main.py al arrancar."""
+    retention_days = get_settings().RETENTION_DAYS
+    return EstimationRuns(request.app.state.repository, reviewer, estimator, retention_days=retention_days)
 
 
-def _to_questions(review: ScopeReview) -> QuestionsResponse:
-    calls = review.inventory.calls
-    return QuestionsResponse(
-        estimation_id=review.estimation_id,
-        questions=[
-            ScopeQuestionOut(
-                id=question.id,
-                kind=question.kind,
-                question=question.question,
-                options=list(question.choices),
-                not_estimated_until_answered=list(question.not_estimated),
-            )
-            for question in review.questions
-        ],
-        model=calls[0].model,
-        provider=answered_by(calls),
-        usage=_usage(calls),
-        estimated_cost_usd=review.inventory.estimated_cost_usd,
-        latency_ms=sum(call.latency_ms for call in calls),
-    )
-
-
-def _to_response(result: EstimationResult) -> EstimateResponse:
-    pricing, llm = result.pricing, result.llm
-    statement = pricing.statement
-    review = [line for line in result.hours.lines if line.kind == REVIEW] if result.hours else []
-    return EstimateResponse(
-        estimation_id=result.estimation_id,
-        estimation=result.internal_report,
-        client_proposal=result.client_proposal,
-        model=llm.model,
-        provider=llm.provider,
-        summary=EstimateSummary(
-            project_name=llm.draft.project_name,
-            project_type=llm.draft.project_type,
-            duration_weeks=pricing.plan.duration_weeks,
-            requested_weeks=pricing.plan.deadline_weeks,
-            phases=len(pricing.plan.phases),
-            base_hours=pricing.base_hours,
-            total_hours=round(pricing.total_hours, 1),
-            fees_usd=statement.fees,
-            expenses_usd=statement.expenses,
-            total_price_usd=statement.price,
-            blended_rate_usd=pricing.rate,
-            net_margin=round(statement.net_margin, 4),
-            max_cash_needed_usd=pricing.max_cash_needed,
-            schedule_adjustments=list(pricing.plan.schedule_changes),
-            open_scope_questions=list(llm.draft.open_scope_questions),
-            warnings=[check.text for check in pricing.checks if check.status == WARNING],
-            review_hours=result.hours.hours_of(REVIEW) if result.hours else None,
-            review_items=[f"{line.name}: {line.total} h" for line in review],
-        ),
-        usage=TokenUsage(
-            input_tokens=llm.input_tokens,
-            cache_creation_input_tokens=llm.cache_creation_input_tokens,
-            cache_read_input_tokens=llm.cache_read_input_tokens,
-            output_tokens=llm.output_tokens,
-        ),
-        estimated_cost_usd=llm.estimated_cost_usd,
-        latency_ms=llm.latency_ms,
-        created_at=datetime.now(UTC),
-    )
+Runs = Annotated[EstimationRuns, Depends(get_runs)]
 
 
 def _error(status_code: int, detail: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail=detail)
 
 
+NOT_FOUND = {404: {"model": ErrorResponse, "description": "No existe la estimación, o ya se borró"}}
+CONFLICT = {409: {"model": ErrorResponse, "description": "La estimación no está en un estado que lo permita"}}
 RESPONSES: dict[int | str, dict] = {
     422: {"model": ErrorResponse, "description": "Transcripción inválida o que no es un proyecto"},
     500: {"model": ErrorResponse, "description": "Error de configuración del servidor"},
@@ -173,50 +117,98 @@ RESPONSES: dict[int | str, dict] = {
 @router.post(
     "/estimate",
     response_model=EstimateResponse,
-    summary="Estima un proyecto a partir de la transcripción de una reunión",
+    summary="Estima un proyecto ya revisado, con las respuestas a sus preguntas",
     description=(
-        "Dos llamadas al LLM. En la primera, el modelo hace el inventario de alcance con el "
-        "catálogo de componentes y Python calcula las horas. En la segunda, con las estimaciones "
-        "de referencia (CAG), el modelo reparte esas horas en etapas y redacta la propuesta. "
-        "Python calcula el cronograma, los costos, el precio y los márgenes, y escribe el informe "
-        "interno y la propuesta para el cliente."
+        "Recibe el `estimation_id` que devolvió POST /api/v1/estimate/questions y las respuestas. "
+        "Si las respuestas cambian el alcance, el modelo repite el inventario con ellas; si no, usa "
+        "el que ya está guardado. Después, con las estimaciones de referencia (CAG), el modelo "
+        "reparte las horas del catálogo en etapas y redacta la propuesta. Python calcula el "
+        "cronograma, los costos, el precio y los márgenes, y escribe el informe interno y la "
+        "propuesta para el cliente. La estimación queda guardada, completa o fallida."
     ),
-    responses=RESPONSES,
+    responses={**RESPONSES, **NOT_FOUND, **CONFLICT},
 )
-async def create_estimate(
-    request: EstimateRequest,
-    estimator: Annotated[Estimator, Depends(get_estimator)],
-) -> EstimateResponse:
+async def create_estimate(request: EstimateRequest, runs: Runs) -> EstimateResponse:
     answers = [ScopeAnswer(answer.question, answer.answer) for answer in request.answers]
-    estimation_id = str(request.estimation_id) if request.estimation_id else None
-    with estimation_scope(estimation_id):  # el estimador lo toma del contexto
-        result = await _run(estimator(request.transcription, with_answers(request.scope_changes, answers)))
-    return _to_response(result)
+    return await _run(runs.estimate(str(request.estimation_id), answers))
 
 
 @router.post(
     "/estimate/questions",
     response_model=QuestionsResponse,
-    summary="Devuelve lo que hay que preguntar antes de estimar",
+    summary="Guarda la transcripción y devuelve lo que hay que preguntar antes de estimar",
     description=(
-        "Una llamada al LLM: el inventario de alcance. Devuelve lo que la reunión dejó abierto, "
-        "con sus opciones y lo que no se estima sin respuesta, y los datos de la lista que la "
-        "reunión no dio. Las respuestas van después en `answers` de POST /api/v1/estimate."
+        "Una llamada al LLM: el inventario de alcance. Guarda la estimación y devuelve su "
+        "`estimation_id`, con lo que la reunión dejó abierto (sus opciones y lo que no se estima "
+        "sin respuesta) y los datos de la lista que la reunión no dio. Las respuestas van después "
+        "en `answers` de POST /api/v1/estimate, con el mismo `estimation_id`."
     ),
     responses=RESPONSES,
 )
-async def create_questions(
-    request: QuestionsRequest,
-    reviewer: Annotated[Reviewer, Depends(get_reviewer)],
-) -> QuestionsResponse:
-    review = await _run(reviewer(request.transcription, request.scope_changes))
-    return _to_questions(review)
+async def create_questions(request: QuestionsRequest, runs: Runs) -> QuestionsResponse:
+    return await _run(runs.ask(request.transcription, request.scope_changes, request.name))
+
+
+@router.get(
+    "/estimates",
+    response_model=HistoryResponse,
+    summary="El historial de estimaciones",
+    description=(
+        "De la más reciente a la más antigua, sin la transcripción ni los informes. Cada una se "
+        "borra sola a los RETENTION_DAYS días de creada."
+    ),
+)
+async def list_estimates(
+    runs: Runs, limit: Annotated[int, Query(ge=1, le=200, description="Cuántas devolver")] = 50
+) -> HistoryResponse:
+    return HistoryResponse(estimations=await runs.history(limit))
+
+
+@router.get(
+    "/estimates/{estimation_id}",
+    response_model=EstimationDetail,
+    summary="Una estimación guardada, completa",
+    description="La transcripción, las preguntas, las respuestas y, si está completa, el resultado.",
+    responses=NOT_FOUND,
+)
+async def get_estimate(estimation_id: UUID, runs: Runs) -> EstimationDetail:
+    return await _run(runs.get(str(estimation_id)))
+
+
+@router.post(
+    "/estimates/{estimation_id}/retry",
+    response_model=EstimateResponse,
+    summary="Reintenta una estimación que falló, desde donde falló",
+    description=(
+        "Con las mismas respuestas. No vuelve a leer la reunión: usa el inventario guardado y, si "
+        "las respuestas ya lo habían cambiado, también ese. Si falló el plan, solo se repite el plan."
+    ),
+    responses={**RESPONSES, **NOT_FOUND, **CONFLICT},
+)
+async def retry_estimate(estimation_id: UUID, runs: Runs) -> EstimateResponse:
+    return await _run(runs.retry(str(estimation_id)))
+
+
+@router.delete(
+    "/estimates/{estimation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Borra una estimación, con su transcripción",
+    responses=NOT_FOUND,
+)
+async def delete_estimate(estimation_id: UUID, runs: Runs) -> Response:
+    await _run(runs.delete(str(estimation_id)))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 async def _run(call: Awaitable[T]) -> T:
     """Espera al servicio y traduce cada fallo a un código HTTP."""
     try:
         return await call
+    except EstimationNotFoundError as error:
+        raise _error(status.HTTP_404_NOT_FOUND, str(error)) from error
+    except EstimationConflictError as error:
+        raise _error(status.HTTP_409_CONFLICT, str(error)) from error
     except NotASoftwareProjectError as error:
         detail = f"La transcripción no describe un proyecto de software: {error}"
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, detail) from error

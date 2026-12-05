@@ -12,3 +12,7 @@ class HealthResponse(BaseModel):
     provider: str = Field(description="Proveedor del modelo principal")
     model: str = Field(description="Modelo principal del LLM")
     fallback_model: str | None = Field(description="Modelo de respaldo, si está activo")
+    database: Literal["postgres", "memoria"] = Field(
+        description="Dónde se guardan las estimaciones: en PostgreSQL, o en memoria si falta DATABASE_URL"
+    )
+    retention_days: int = Field(description="Días que se guarda cada estimación antes de borrarse sola")

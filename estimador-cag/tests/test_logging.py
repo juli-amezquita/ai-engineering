@@ -185,18 +185,19 @@ def test_a_call_that_fails_logs_what_its_discarded_answer_cost(caplog, fake_anth
 # ---------------------------------------------------------------------------
 
 
-def test_the_api_returns_the_id_and_links_the_estimate_to_its_questions(caplog, fake_anthropic):
-    inventory = model_response(text=SAMPLE.model_dump_json())
-    fake_anthropic(inventory, inventory, model_response(text=PLAN.model_dump_json()))  # la API no guarda estado
-    body = {"transcription": TRANSCRIPTION * 2}
+def test_the_api_links_the_estimate_to_its_questions(caplog, fake_anthropic):
+    fake_anthropic(model_response(text=SAMPLE.model_dump_json()), model_response(text=PLAN.model_dump_json()))
     with TestClient(app) as client:
-        questions = client.post("/api/v1/estimate/questions", json=body).json()
+        questions = client.post("/api/v1/estimate/questions", json={"transcription": TRANSCRIPTION * 2}).json()
         estimation_id = questions["estimation_id"]
-        response = client.post("/api/v1/estimate", json={**body, "estimation_id": estimation_id})
+        response = client.post("/api/v1/estimate", json={"estimation_id": estimation_id})
         assert response.status_code == 200 and response.json()["estimation_id"] == estimation_id
-        assert client.post("/api/v1/estimate", json={**body, "estimation_id": "no-es-un-uuid"}).status_code == 422
-    plan = named(caplog, "llm.call.finished")[-1]
-    assert plan["label"] == "Plan" and plan["estimation_id"] == estimation_id
+    inventory, plan = named(caplog, "llm.call.finished")
+    assert (inventory["label"], plan["label"]) == ("Inventario", "Plan")
+    assert inventory["estimation_id"] == plan["estimation_id"] == estimation_id
+    saved = [line for line in named(caplog, "estimation.saved") if line["estimation_id"] == estimation_id]
+    assert [line["status"] for line in saved] == ["revisada", "completa"]
+    assert "Marta" not in json.dumps(lines(caplog), ensure_ascii=False)  # el texto vive en la base, no en el log
 
 
 def test_the_evaluator_keeps_the_id_and_counts_what_a_failed_call_cost(tmp_path):

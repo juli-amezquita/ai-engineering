@@ -9,11 +9,15 @@ la consultora necesita de cada estimación:
 - `usage`, `estimated_cost_usd`, `latency_ms` y `created_at` registran lo que costaron las
   llamadas al modelo.
 
-Antes de estimar se pueden pedir las preguntas para la consultora (`QuestionsResponse`) y mandar
-sus respuestas en `answers`: Python las escribe como cambios de alcance.
+Una estimación se hace en dos pasos. Primero, `POST /api/v1/estimate/questions` recibe la
+transcripción, guarda la estimación y devuelve su `estimation_id` con las preguntas para la
+consultora (`QuestionsResponse`). Después, `POST /api/v1/estimate` recibe ese `estimation_id` con
+las respuestas en `answers`, sin volver a mandar la transcripción: Python escribe las respuestas
+como cambios de alcance.
 
-Las dos responses traen `estimation_id`, el identificador que une en los logs las llamadas de una
-estimación. Si la estimación manda el que devolvieron las preguntas, las dos quedan unidas.
+El mismo `estimation_id` une en los logs todas las llamadas de la estimación y es la clave con la
+que se guarda. El historial (`HistoryResponse`) y cada estimación guardada (`EstimationDetail`) se
+leen con él.
 """
 
 from datetime import datetime
@@ -33,9 +37,18 @@ EXAMPLE_TRANSCRIPTION = (
 )
 
 
+EstimationStatus = Literal["revisada", "estimando", "completa", "fallida"]
+
+
 class QuestionsRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
+    name: str | None = Field(
+        default=None,
+        max_length=200,
+        description="Un nombre opcional, para reconocer la estimación en el historial",
+        examples=["Canteras: formación MSHA"],
+    )
     transcription: str = Field(
         min_length=50,
         max_length=200_000,
@@ -52,7 +65,7 @@ class QuestionsRequest(BaseModel):
         examples=["Incluir la producción de los contenidos de la Parte 46 en inglés y español."],
     )
 
-    @field_validator("scope_changes")
+    @field_validator("name", "scope_changes")
     @classmethod
     def empty_means_none(cls, value: str | None) -> str | None:
         return value or None
@@ -70,18 +83,14 @@ class ScopeAnswerIn(BaseModel):
     )
 
 
-class EstimateRequest(QuestionsRequest):
+class EstimateRequest(BaseModel):
+    estimation_id: UUID = Field(
+        description="El que devolvió POST /api/v1/estimate/questions: la transcripción ya está guardada con él",
+    )
     answers: list[ScopeAnswerIn] = Field(
         default_factory=list,
         max_length=40,
         description="Respuestas a las preguntas antes de estimar. Python las escribe como cambios de alcance",
-    )
-    estimation_id: UUID | None = Field(
-        default=None,
-        description=(
-            "El que devolvió POST /api/v1/estimate/questions, para que las preguntas y la estimación "
-            "queden unidas en los logs. Sin él, la estimación lleva uno nuevo"
-        ),
     )
 
 
@@ -112,7 +121,8 @@ class ScopeQuestionOut(BaseModel):
 
 
 class QuestionsResponse(BaseModel):
-    estimation_id: str = Field(description="El identificador de la estimación: une en los logs todas sus llamadas al modelo. Mándalo en POST /api/v1/estimate")
+    estimation_id: str = Field(description="El identificador de la estimación: la clave con la que se guarda y la que une en los logs todas sus llamadas al modelo. Mándalo en POST /api/v1/estimate")
+    name: str | None = Field(default=None, description="El nombre que se le dio, si se le dio uno")
     questions: list[ScopeQuestionOut] = Field(description="Vacía si la reunión responde todo lo que hace falta")
     model: str
     provider: str
@@ -180,6 +190,52 @@ class EstimateResponse(BaseModel):
     )
     latency_ms: int = Field(description="Duración de las llamadas al modelo, una detrás de otra")
     created_at: datetime
+
+
+class EstimationFailure(BaseModel):
+    type: str = Field(description="El tipo de error, como ProviderUnavailableError")
+    message: str
+
+
+class EstimationOverview(BaseModel):
+    """Una estimación del historial, sin la transcripción ni los informes."""
+
+    estimation_id: str
+    name: str | None
+    status: EstimationStatus = Field(
+        description=(
+            "revisada: tiene las preguntas y falta estimar; estimando: está llamando al modelo; "
+            "completa: tiene su resultado; fallida: falló y se puede reintentar"
+        )
+    )
+    project_name: str | None = Field(description="El del resultado; vacío hasta que esté completa")
+    total_price_usd: int | None = Field(description="El precio del resultado; vacío hasta que esté completa")
+    error: EstimationFailure | None = Field(description="Por qué falló, si falló")
+    cost_usd: float | None = Field(
+        description=(
+            "Lo que costaron sus llamadas al modelo, con las que se descartaron y los intentos que "
+            "fallaron; null si alguna es de un modelo sin precio conocido"
+        )
+    )
+    created_at: datetime
+    updated_at: datetime
+    expires_at: datetime = Field(description="Cuándo se borra sola, por la retención de RETENTION_DAYS días")
+
+
+class HistoryResponse(BaseModel):
+    estimations: list[EstimationOverview] = Field(description="De la más reciente a la más antigua")
+
+
+class EstimationDetail(EstimationOverview):
+    """Una estimación guardada, completa: lo que se mandó, lo que preguntó y lo que devolvió."""
+
+    transcription: str
+    scope_changes: str | None
+    questions: QuestionsResponse = Field(description="Lo que devolvió POST /api/v1/estimate/questions")
+    answers: list[ScopeAnswerIn] = Field(description="Las respuestas con las que se estimó, o se va a reintentar")
+    result: EstimateResponse | None = Field(
+        description="Lo que devolvió POST /api/v1/estimate; vacío hasta que esté completa"
+    )
 
 
 class ErrorResponse(BaseModel):

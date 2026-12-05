@@ -12,8 +12,8 @@ Decisiones:
 - Nunca se registra el texto de la transcripción ni el de las respuestas, solo datos de control
   (duda 5 de la S3), porque las transcripciones traen datos de empleados. Por eso, de una excepción
   solo se registra su tipo: el mensaje de un error de validación puede citar la respuesta del
-  modelo. El texto completo se guardará aparte, en la base de datos del bloque 3, con un tiempo de
-  retención.
+  modelo. El texto completo se guarda aparte, en la base de datos (app/services/estimation_runs.py),
+  y se borra a los RETENTION_DAYS días.
 - `LOG_LEVEL` solo afecta a la aplicación (`app.*`). Las librerías solo muestran advertencias, para
   que en DEBUG ningún SDK vuelque las transcripciones al log.
 """

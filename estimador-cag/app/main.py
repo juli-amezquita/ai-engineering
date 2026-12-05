@@ -11,6 +11,10 @@ Decisiones:
 - Los logs salen en JSON, una línea por evento (app/logging_config.py). LOG_LEVEL se aplica a
   los de la aplicación (`app.*`); las librerías solo muestran advertencias, para que en DEBUG el
   SDK del proveedor no vuelque las transcripciones al log.
+- Aquí se elige dónde se guardan las estimaciones: PostgreSQL si hay `DATABASE_URL`, o memoria si
+  no la hay, con un aviso en el log. El repositorio se abre al arrancar (y crea la tabla si no
+  existe), borra las estimaciones que pasaron la retención y se cierra al apagar. Si PostgreSQL no
+  responde, el servidor no arranca.
 - GET / redirige a /docs, para que abrir el servidor en el navegador lleve a la documentación.
 """
 
@@ -21,10 +25,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 
-from app.config import get_settings
+from app.adapters.memory_repository import InMemoryEstimationRepository
+from app.adapters.postgres_repository import PostgresEstimationRepository
+from app.config import Settings, get_settings
 from app.logging_config import configure_logging, log_event
 from app.routers import estimations
 from app.schemas.health import HealthResponse
+from app.services.estimation_runs import EstimationRuns
+from app.services.repository_port import EstimationRepository
 
 APP_VERSION = "0.1.0"  # la de pyproject.toml
 
@@ -55,17 +63,37 @@ TAGS = [
 logger = logging.getLogger(__name__)
 
 
+async def open_repository(settings: Settings) -> EstimationRepository:
+    """PostgreSQL si hay DATABASE_URL; si no, memoria."""
+    if settings.database_url is None:
+        return InMemoryEstimationRepository()
+    return await PostgresEstimationRepository.connect(settings.database_url)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()  # si falta la API key, el arranque se detiene aquí
     configure_logging(settings.LOG_LEVEL)
+    repository = await open_repository(settings)  # si PostgreSQL no responde, también
+    app.state.repository = repository
     log_event(
         logger, "app.started", environment=settings.APP_ENV, provider=settings.provider,
         model=settings.LLM_MODEL, fallback_model=settings.fallback_model,
+        database=database_kind(settings), retention_days=settings.RETENTION_DAYS,
     )
     if settings.fallback_model is None:
         log_event(logger, "app.without_fallback", logging.WARNING, model=settings.LLM_MODEL)
-    yield
+    if settings.database_url is None:
+        log_event(logger, "app.without_database", logging.WARNING)
+    await EstimationRuns(repository, retention_days=settings.RETENTION_DAYS).purge()
+    try:
+        yield
+    finally:
+        await repository.close()
+
+
+def database_kind(settings: Settings) -> str:
+    return "memoria" if settings.database_url is None else "postgres"
 
 
 app = FastAPI(
@@ -88,6 +116,8 @@ async def health() -> HealthResponse:
         provider=settings.provider,
         model=settings.LLM_MODEL,
         fallback_model=settings.fallback_model,
+        database=database_kind(settings),
+        retention_days=settings.RETENTION_DAYS,
     )
 
 

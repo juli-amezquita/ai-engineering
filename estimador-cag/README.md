@@ -6,7 +6,7 @@ Es mi versión del proyecto guía del Máster en AI Engineering de LIDR. La sesi
 
 ## Cómo funciona
 
-Una estimación pasa por dos llamadas al modelo y por varios cálculos en Python. El modelo hace lo que exige leer y redactar, y Python pone todas las cifras, así que las cuentas siempre cuadran. La interfaz de chat y la API usan exactamente el mismo servicio.
+Una estimación pasa por dos llamadas al modelo y por varios cálculos en Python. El modelo hace lo que exige leer y redactar, y Python pone todas las cifras, así que las cuentas siempre cuadran. La interfaz guiada y la API usan exactamente el mismo servicio, y la API guarda cada estimación en PostgreSQL.
 
 ```mermaid
 flowchart TD
@@ -39,6 +39,7 @@ Tres principios de alcance guían todo el recorrido. Solo se estima lo que la re
 - Git, Python 3.11 y [uv](https://docs.astral.sh/uv/), el gestor de dependencias del proyecto.
 - Una API key de Anthropic.
 - Si quieres el respaldo, una API key de Gemini, creada en Google AI Studio en un proyecto con facturación. El nivel gratuito usa los datos para mejorar los productos de Google, y las transcripciones traen datos de empleados.
+- Para guardar las estimaciones, Docker, que levanta PostgreSQL. Sin él, la API las guarda en memoria y se pierden al apagar el servidor.
 
 ### Instalación
 
@@ -51,7 +52,21 @@ uv sync
 cp .env.example .env
 ```
 
-Después escribe tu clave en `ANTHROPIC_API_KEY`, dentro de `.env`, y la de Gemini en `GEMINI_API_KEY` si quieres el respaldo. Las demás variables ya tienen un valor por defecto:
+Después escribe tu clave en `ANTHROPIC_API_KEY`, dentro de `.env`, y la de Gemini en `GEMINI_API_KEY` si quieres el respaldo.
+
+Para guardar las estimaciones, arranca PostgreSQL con Docker. Escucha solo en tu equipo (`127.0.0.1:5432`), y la primera vez crea dos bases: `estimations`, la de la API, y `estimations_test`, la de los tests:
+
+```bash
+docker compose up -d
+```
+
+Y agrega al `.env` la URL de esa base:
+
+```bash
+DATABASE_URL=postgresql+asyncpg://estimator:estimator_dev@127.0.0.1:5432/estimations
+```
+
+El usuario y la contraseña son los de desarrollo que trae `docker-compose.yml`. Con `docker compose down` se para, y las estimaciones quedan en el volumen `postgres_data`. Las demás variables ya tienen un valor por defecto:
 
 | Variable | Por defecto | Para qué sirve |
 |---|---|---|
@@ -62,10 +77,13 @@ Después escribe tu clave en `ANTHROPIC_API_KEY`, dentro de `.env`, y la de Gemi
 | `LLM_TIMEOUT_SECONDS` | `180` | Cuántos segundos sin recibir datos del proveedor se esperan antes de dar la llamada por colgada |
 | `USE_VERTEX_AI` | `false` | Con `true`, los dos modelos se piden a través de Vertex AI, con las credenciales de Google Cloud de la máquina en lugar de las claves |
 | `GCP_PROJECT_ID`, `GCP_LOCATION` | Vacías | El proyecto y la región de Google Cloud, obligatorios con Vertex AI |
+| `DATABASE_URL` | Vacía | La PostgreSQL donde se guardan las estimaciones. Sin ella, se guardan en memoria y se pierden al apagar; en producción es obligatoria |
+| `RETENTION_DAYS` | `90` | Los días que se guarda cada estimación antes de borrarse sola, porque la transcripción trae datos de empleados |
+| `TEST_DATABASE_URL` | Vacía | Solo para los tests de integración, que vacían la tabla, así que el nombre de la base tiene que terminar en `_test` |
 | `APP_ENV` | `development` | El entorno: `development`, `staging` o `production` |
 | `LOG_LEVEL` | `DEBUG` | Cuánto detalle muestran los logs de la aplicación |
 
-El `.env` nunca entra en git. Si falta la clave del modelo principal, el servidor no arranca; si falta la del respaldo, arranca sin respaldo y lo avisa en el log.
+El `.env` nunca entra en git. Si falta la clave del modelo principal, el servidor no arranca; si falta la del respaldo, arranca sin respaldo y lo avisa en el log. Lo mismo con la base de datos: si hay `DATABASE_URL` y PostgreSQL no responde, el servidor no arranca, y sin `DATABASE_URL` arranca en memoria y lo avisa.
 
 ### La interfaz
 
@@ -84,7 +102,7 @@ Cada transcripción es una estimación nueva, y las anteriores siguen en pantall
 
 El panel lateral muestra lo que recibe el modelo, de solo lectura. Arriba están los tres system prompts (el del inventario, el del plan y el corto que completa las horas que faltan) y las tres estimaciones de referencia, tal como entran al prompt del plan. Salen de las mismas funciones que usa el servicio, así que son exactamente los que se envían. Abajo están las métricas de la última estimación: el modelo y, para cada llamada y en total, los tokens de entrada y de salida y el tiempo, además del costo estimado. Los tokens de entrada incluyen el system prompt que se escribe en la caché del proveedor o se lee de ella, porque Anthropic los cuenta aparte, y sin ellos el inventario parecería tener 1,656 tokens de entrada cuando su system prompt solo ya tiene unos 7,900.
 
-No hace falta arrancar FastAPI. La interfaz llama directamente al mismo servicio que usa la API, así que el system prompt, el catálogo, las referencias y los cálculos son los mismos, y lee la clave del mismo `.env`. También valida la transcripción con las mismas reglas, entre 50 y 200,000 caracteres, y explica los errores en pantalla.
+No hace falta arrancar FastAPI. Por eso la interfaz todavía no guarda las estimaciones: eso lo hace la API, y la interfaz pasará a llamarla en el bloque 5. Llama directamente al mismo servicio que usa la API, así que el system prompt, el catálogo, las referencias y los cálculos son los mismos, y lee la clave del mismo `.env`. También valida la transcripción con las mismas reglas, entre 50 y 200,000 caracteres, y explica los errores en pantalla.
 
 Por seguridad, `.streamlit/config.toml` hace que la interfaz solo responda en tu propio equipo (`localhost`), para que nadie de tu red pueda usarla con tu clave, y apaga las estadísticas de uso de Streamlit.
 
@@ -96,31 +114,43 @@ uv run uvicorn app.main:app --reload
 
 La documentación interactiva de la API, Swagger, queda en <http://localhost:8000/docs>, y la misma documentación en formato ReDoc, en `/redoc`. El estado del servicio se consulta con `GET /health`.
 
-Para estimar con la transcripción de prueba del repositorio, que describe un productor ficticio de áridos que quiere una app de incorporación y de formación en seguridad MSHA (la agencia de seguridad minera de EE. UU.) para sus canteras:
+Una estimación se hace en dos pasos, como en la interfaz. Para estimar con la transcripción de prueba del repositorio, que describe un productor ficticio de áridos que quiere una app de incorporación y de formación en seguridad MSHA (la agencia de seguridad minera de EE. UU.) para sus canteras:
 
 ```bash
 curl -s http://localhost:8000/health
 ```
 
+Primero, las preguntas. `POST /api/v1/estimate/questions` hace solo el inventario, en unos 40 segundos, guarda la estimación y devuelve su `estimation_id` con lo que hay que preguntar:
+
 ```bash
-python3 -c 'import json; print(json.dumps({"transcription": open("transcripciones/onboarding_seguridad_canteras.txt", encoding="utf-8").read()}))' | curl -s -X POST http://localhost:8000/api/v1/estimate -H "Content-Type: application/json" --data-binary @- -o respuesta.json
+python3 -c 'import json; print(json.dumps({"name": "Canteras", "transcription": open("transcripciones/onboarding_seguridad_canteras.txt", encoding="utf-8").read()}))' | curl -s -X POST http://localhost:8000/api/v1/estimate/questions -H "Content-Type: application/json" --data-binary @- -o preguntas.json
 ```
 
-La llamada tarda entre 60 y 90 segundos y cuesta alrededor de 0.01 USD.
+Después, la estimación. `POST /api/v1/estimate` recibe ese `estimation_id` y las respuestas en `answers`, con la pregunta tal como llegó y una de sus opciones o el texto de «Otra respuesta». La transcripción no se vuelve a mandar, porque ya está guardada:
 
-Para preguntar antes de estimar, como hace la interfaz, primero se piden las preguntas con `POST /api/v1/estimate/questions`, con el mismo body. Hace solo el inventario, en unos 40 segundos. Después, las respuestas van en `answers`, con la pregunta tal como llegó y una de sus opciones o el texto de «Otra respuesta»:
-
-```json
-{"transcription": "...", "answers": [{"question": "¿Quién prepara los contenidos, como textos, videos y cuestionarios?", "answer": "El cliente ya los tiene"}]}
+```bash
+python3 -c 'import json; print(json.dumps({"estimation_id": json.load(open("preguntas.json"))["estimation_id"], "answers": [{"question": "¿Quién prepara los contenidos, como textos, videos y cuestionarios?", "answer": "El cliente ya los tiene"}]}))' | curl -s -X POST http://localhost:8000/api/v1/estimate -H "Content-Type: application/json" --data-binary @- -o respuesta.json
 ```
 
-Python escribe las respuestas como cambios de alcance. «Todavía no se sabe» no se escribe, así que esa pregunta sigue por confirmar. La API no guarda estado entre las dos peticiones, así que con respuestas el inventario se repite.
+Python escribe las respuestas como cambios de alcance. «Todavía no se sabe» no se escribe, así que esa pregunta sigue por confirmar. Sin respuestas, la estimación usa el inventario guardado y solo pide el plan; con respuestas, repite el inventario una vez con ellas. Todo el recorrido tarda entre uno y dos minutos y cuesta unos 0.02 USD.
 
-Si quieres cambiar o aclarar el alcance con tus propias palabras, agrega `scope_changes` al body. Lo que diga ese campo manda sobre la transcripción:
+Si quieres cambiar o aclarar el alcance con tus propias palabras, agrega `scope_changes` al body de las preguntas. Lo que diga ese campo manda sobre la transcripción:
 
 ```json
 {"transcription": "...", "scope_changes": "Incluir la producción de los contenidos de la Parte 46 en inglés y español."}
 ```
+
+Cada estimación queda guardada, y se puede volver a ella:
+
+```bash
+curl -s http://localhost:8000/api/v1/estimates
+```
+
+```bash
+curl -s http://localhost:8000/api/v1/estimates/<estimation_id>
+```
+
+Si una estimación falla, por ejemplo porque el proveedor no respondió, queda guardada como `fallida`, y se reintenta desde donde falló con `POST /api/v1/estimates/<estimation_id>/retry`. Con `DELETE /api/v1/estimates/<estimation_id>` se borra, con su transcripción.
 
 Para guardar los dos documentos en archivos:
 
@@ -132,22 +162,39 @@ Si no tienes una API key, en [`ejemplos-de-salida/`](ejemplos-de-salida/) está 
 
 ### Qué recibe y qué devuelve la API
 
-`POST /api/v1/estimate` recibe:
+Los endpoints:
+
+| Endpoint | Qué hace |
+|---|---|
+| `POST /api/v1/estimate/questions` | Hace el inventario, guarda la estimación y devuelve su `estimation_id` con las preguntas |
+| `POST /api/v1/estimate` | Estima una estimación revisada, con las respuestas |
+| `GET /api/v1/estimates` | El historial, de la más reciente a la más antigua, sin las transcripciones ni los informes. Con `limit`, hasta 200 (por defecto, 50) |
+| `GET /api/v1/estimates/{estimation_id}` | Una estimación completa: la transcripción, las preguntas, las respuestas y el resultado |
+| `POST /api/v1/estimates/{estimation_id}/retry` | Reintenta una estimación que falló, con las mismas respuestas |
+| `DELETE /api/v1/estimates/{estimation_id}` | Borra una estimación, con su transcripción |
+
+`POST /api/v1/estimate/questions` recibe:
 
 | Campo | Qué lleva |
 |---|---|
 | `transcription` | La transcripción de la reunión, de 50 a 200,000 caracteres. Es obligatoria |
 | `scope_changes` | Los cambios o aclaraciones de alcance que decide la consultora, hasta 20,000 caracteres. Es opcional y manda sobre la transcripción |
-| `answers` | Las respuestas a las preguntas de `POST /api/v1/estimate/questions`: hasta 40, cada una con `question` y `answer`. Es opcional; Python las escribe como cambios de alcance |
-| `estimation_id` | El identificador que devolvió `POST /api/v1/estimate/questions`, para que las preguntas y la estimación queden unidas en los logs. Es opcional; sin él, la estimación lleva uno nuevo |
+| `name` | Un nombre para reconocer la estimación en el historial, hasta 200 caracteres. Es opcional |
 
-`POST /api/v1/estimate/questions` recibe `transcription` y `scope_changes`, y devuelve `estimation_id` y `questions`, con `id`, `kind` (`reunion` si la dejó abierta la reunión, `dato` si es un dato que falta), `question`, `options` y `not_estimated_until_answered`, además del modelo, los tokens, el costo y el tiempo de esa llamada.
+Y devuelve `estimation_id` y `questions`, con `id`, `kind` (`reunion` si la dejó abierta la reunión, `dato` si es un dato que falta), `question`, `options` y `not_estimated_until_answered`, además del modelo, los tokens, el costo y el tiempo de esa llamada.
+
+`POST /api/v1/estimate` recibe:
+
+| Campo | Qué lleva |
+|---|---|
+| `estimation_id` | El que devolvió `POST /api/v1/estimate/questions`. Es obligatorio |
+| `answers` | Las respuestas a sus preguntas: hasta 40, cada una con `question` y `answer`. Es opcional; Python las escribe como cambios de alcance |
 
 `POST /api/v1/estimate` devuelve:
 
 | Campo | Qué lleva |
 |---|---|
-| `estimation_id` | El identificador de la estimación, el que une en los logs todas sus llamadas al modelo |
+| `estimation_id` | El identificador de la estimación: la clave con la que se guarda y la que une en los logs todas sus llamadas al modelo |
 | `estimation` | El informe interno, en Markdown. Es confidencial y no se envía al cliente |
 | `client_proposal` | La propuesta de valor y de negocio para el cliente, en Markdown |
 | `model`, `provider` | El modelo y el proveedor que respondieron |
@@ -156,12 +203,16 @@ Si no tienes una API key, en [`ejemplos-de-salida/`](ejemplos-de-salida/) está 
 | `estimated_cost_usd` | El costo estimado de todas las llamadas al modelo |
 | `latency_ms`, `created_at` | Cuánto tardaron las llamadas y cuándo se hizo la estimación |
 
+Cada estimación del historial tiene un estado: `revisada` (tiene las preguntas y falta estimar), `estimando`, `completa` o `fallida`, con el error. También dice cuánto costó, contando los intentos que fallaron, y cuándo se borra (`expires_at`).
+
 Si algo falla, responde con uno de estos códigos:
 
 | Código | Cuándo |
 |---|---|
 | 200 | La estimación o las preguntas se generaron |
-| 422 | La transcripción falta, mide menos de 50 o más de 200,000 caracteres, o no describe un proyecto de software |
+| 404 | No existe la estimación, o ya se borró |
+| 409 | La estimación está en curso, ya está completa, o se pidió reintentar una que no falló |
+| 422 | La transcripción falta, mide menos de 50 o más de 200,000 caracteres, o no describe un proyecto de software; o el `estimation_id` no es un UUID |
 | 500 | La API key no es válida. No se dan más detalles |
 | 502 | El modelo devolvió algo que no sirve como estimación, o el proveedor rechazó la petición |
 | 503 | El proveedor está saturado o no hay conexión, y el respaldo tampoco respondió |
@@ -178,9 +229,11 @@ estimador-cag/
 │   ├── config.py                  # las variables de entorno, con Pydantic BaseSettings
 │   ├── logging_config.py          # los logs en JSON, una línea por evento, sin el texto de las transcripciones
 │   ├── routers/
-│   │   └── estimations.py         # POST /api/v1/estimate y sus códigos de error
+│   │   └── estimations.py         # los endpoints de las preguntas, la estimación y el historial, y sus códigos de error
 │   ├── adapters/
-│   │   └── pydantic_ai_llm.py     # el único que habla con los proveedores: PydanticAI, Claude y el respaldo de Gemini
+│   │   ├── pydantic_ai_llm.py     # el único que habla con los proveedores: PydanticAI, Claude y el respaldo de Gemini
+│   │   ├── postgres_repository.py # el único que habla con PostgreSQL: la tabla estimation_runs y el bloqueo
+│   │   └── memory_repository.py   # el repositorio en memoria, para los tests y para correr sin base de datos
 │   ├── schemas/
 │   │   ├── estimation.py          # lo que recibe y devuelve la API
 │   │   ├── inventory.py           # el inventario de alcance: requisitos, componentes y tamaños
@@ -188,6 +241,10 @@ estimador-cag/
 │   │   ├── draft.py               # el borrador de la estimación, con sus tareas y horas
 │   │   └── health.py              # la respuesta de /health
 │   ├── services/
+│   │   ├── estimation_runs.py     # el historial: guarda cada estimación, la bloquea mientras se estima y la reintenta
+│   │   ├── repository_port.py     # el puerto del repositorio: la estimación guardada, sus estados y sus operaciones
+│   │   ├── documents.py           # cómo se guarda en JSON cada parte de una estimación
+│   │   ├── responses.py           # las respuestas de la API, las mismas que se guardan
 │   │   ├── estimation_service.py  # encadena el modelo, el cronograma, el precio y los informes
 │   │   ├── llm_port.py            # el puerto del LLM: la llamada, sus errores, sus precios y su registro
 │   │   ├── tracing.py             # el identificador que une las llamadas de una estimación y la huella de cada prompt
@@ -218,10 +275,12 @@ estimador-cag/
 │   ├── inventory_consistency.py   # lo mismo para el inventario: componentes y horas del catálogo
 │   ├── respuestas/                # respuestas fijas, para medir como si la consultora respondiera
 │   └── resultados/                # cada tanda medida
-├── tests/                         # pytest: estructura, cálculos, servicio del modelo, API, evaluadores e interfaz
+├── tests/                         # pytest: estructura, cálculos, servicio del modelo, API, historial, evaluadores e interfaz
+├── docker/postgres-init/          # crea la base de los tests la primera vez que arranca PostgreSQL
+├── docker-compose.yml             # PostgreSQL, solo en 127.0.0.1
 ├── transcripciones/               # las transcripciones de prueba
 ├── ejemplos-de-salida/            # la respuesta, el informe interno y la propuesta de una llamada real
-├── streamlit_app.py               # la interfaz de chat (sesión 3)
+├── streamlit_app.py               # la interfaz guiada: las preguntas y la estimación
 ├── .streamlit/config.toml         # la interfaz solo responde en localhost y sin estadísticas de uso
 ├── .env.example
 └── pyproject.toml / uv.lock
@@ -369,6 +428,12 @@ La tanda del 28 de noviembre dejó tres hallazgos:
 uv run pytest
 ```
 
+Los tests contra PostgreSQL se saltan si no hay `TEST_DATABASE_URL`. Para correrlos, con PostgreSQL arrancado (`docker compose up -d`), agrégala al `.env` o pásala al comando:
+
+```bash
+TEST_DATABASE_URL=postgresql+asyncpg://estimator:estimator_dev@127.0.0.1:5432/estimations_test uv run pytest
+```
+
 Los tests no usan la clave real ni llaman a la API de ningún proveedor: fijan una clave falsa, no leen el `.env` y simulan las APIs de Anthropic y de Gemini por HTTP, o reemplazan el estimador por uno simulado. Como la simulación está en HTTP, el adaptador, PydanticAI y los SDK funcionan como en producción. Comprueban:
 
 - la estructura de carpetas, que `.env` esté ignorado por git, que no haya claves en el código y que solo el adaptador importe los SDK;
@@ -376,7 +441,9 @@ Los tests no usan la clave real ni llaman a la API de ningún proveedor: fijan u
 - la política de respaldo, una prueba por cada caso: qué errores pasan al respaldo, cuáles se reintentan en el mismo proveedor y cuáles fallan sin respaldo, el costo de lo que se descartó, el registro de quién respondió y la alerta del informe interno;
 - que Python reproduzca los precios de las tres estimaciones de referencia y que la propuesta sume el precio sin mostrar costos ni márgenes;
 - la forma de la llamada al modelo, su tiempo de espera, el reintento cuando la respuesta deja de llegar y el rechazo de respuestas cortadas, rechazadas o que no cumplen el esquema;
-- `/health`, Swagger, la API, cada código de error, incluido el 504 cuando la respuesta deja de llegar dos veces, y que el servidor no arranque sin la clave;
+- `/health`, Swagger, la API, cada código de error, incluido el 504 cuando la respuesta deja de llegar dos veces, y que el servidor no arranque sin la clave, ni en producción sin base de datos;
+- el historial, con el repositorio en memoria y con PostgreSQL, para comprobar que los dos se comportan igual: que dos peticiones al mismo tiempo sobre la misma estimación llamen al modelo una sola vez, que una estimación colgada se pueda retomar a los 30 minutos, que el reintento de un plan que falló no repita el inventario, que el costo cuente los intentos que fallaron, la retención de 90 días, el borrado y que de un error ajeno solo se guarde el tipo;
+- PostgreSQL: que la tabla use UUID, JSONB y TIMESTAMPTZ, que un `None` se guarde como NULL, que la API guarde en la base real y que el servidor no arranque si PostgreSQL no responde;
 - el inventario y las horas del catálogo, la llamada que completa las horas que faltan y el error si siguen faltando, y la unión del inventario con el plan;
 - las preguntas antes de estimar: que el modelo solo pueda marcar datos de la lista, que las preguntas lleven sus opciones y las dos que suma Python, que las respuestas se escriban como cambios de alcance y que sin respuestas no haya otra llamada;
 - las reglas de alcance: que lo que depende de una pregunta no se estime, que el esquema no tenga dónde escribir una suposición, las frases dudosas, el plan que nombra algo por confirmar y que las referencias cumplan las mismas reglas;
@@ -386,7 +453,7 @@ Los tests no usan la clave real ni llaman a la API de ningún proveedor: fijan u
 - el streaming: que el JSON del modelo se pueda leer cortado en cualquier punto, incluso en mitad de una tilde, que los avisos de cada paso lleguen en orden y que el texto vuelva a empezar si la llamada se repite;
 - la interfaz, con `AppTest` de Streamlit y servicios simulados: el formulario de preguntas con sus opciones, las respuestas que llegan al estimador, estimar sin responder, el avance mientras el modelo escribe, el panel lateral con los prompts exactos que usa el servicio y las métricas de cada llamada, los dos informes, el historial después de varias estimaciones, que un texto corto no llegue al modelo, el mensaje cuando la transcripción no es un proyecto y que sin clave no se abra la interfaz.
 
-El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en cada push a `mis-entregables` o a una rama `entregable-session-*`. Instala las dependencias exactas de `uv.lock`, pasa los tests y arranca el servidor de verdad para comprobar `/health` y `/docs`.
+El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en cada push a `mis-entregables` o a una rama `entregable-session-*`. Levanta un PostgreSQL de un solo uso, instala las dependencias exactas de `uv.lock`, pasa todos los tests, también los de integración, y arranca el servidor de verdad con la base de datos para comprobar `/health`, `/docs` y el historial.
 
 ## Decisiones de diseño
 
@@ -419,8 +486,15 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
   ```
 
   Las transcripciones traen datos de empleados, así que en el log no entra ni su texto ni el de las respuestas, y de una excepción solo se registra el tipo, porque su mensaje puede citar la respuesta del modelo. `LOG_LEVEL` solo afecta a la aplicación, y las librerías solo muestran advertencias.
-- **Un identificador por estimación, creado en el servicio.** `app/services/tracing.py` lo crea al empezar la estimación y lo lleva en el contexto de la tarea, así que el endpoint y Streamlit, que no pasa por HTTP, lo comparten, y cada log escrito dentro lo lleva solo. La API lo devuelve en `estimation_id`, la interfaz lo muestra en "Cómo se armó" y el evaluador lo guarda en cada llamada. En el bloque 3 será también la clave de la estimación guardada.
+- **Un identificador por estimación, creado en el servicio.** `app/services/tracing.py` lo crea al empezar la estimación y lo lleva en el contexto de la tarea, así que el endpoint y Streamlit, que no pasa por HTTP, lo comparten, y cada log escrito dentro lo lleva solo. La API lo devuelve en `estimation_id`, la interfaz lo muestra en "Cómo se armó" y el evaluador lo guarda en cada llamada. Es también la clave con la que se guarda la estimación.
 - **La versión y la huella de cada system prompt.** Cada uno lleva una versión escrita en el código (`inventario-v1`, `horas-v1`, `plan-v1` y `borrador-v1`), que se sube a mano cuando cambian sus instrucciones, y una huella, los primeros 12 caracteres de su SHA-256, que cambia sola si cambia cualquier parte del texto, como el catálogo o las referencias. Así se sabe qué prompt usó cada llamada sin guardarlo en el log.
+
+- **Cada estimación se guarda en PostgreSQL, detrás de un puerto.** El historial (`app/services/estimation_runs.py`) guarda y lee con un repositorio que no sabe dónde vive (`app/services/repository_port.py`). Hay dos adaptadores: el de PostgreSQL, el único que importa SQLAlchemy, y uno en memoria, para los tests y para correr sin Docker. Los mismos tests corren con los dos, así que se comportan igual. PostgreSQL corre en Docker y escucha solo en `127.0.0.1`; FastAPI y Streamlit siguen fuera de Docker.
+- **Una sola tabla, con los documentos en JSONB.** `estimation_runs` guarda cada estimación en una fila: el `id` como UUID nativo, el estado, las fechas como TIMESTAMPTZ, y en JSONB la revisión del alcance, las preguntas, las respuestas, el inventario con las respuestas, el resultado, cada llamada al modelo con quién respondió, la versión y la huella de su prompt, y el error. Cada fila dice con qué versión de los documentos se escribió (`schema_version`). El resultado se guarda tal como lo devolvió la API, así que leer una estimación guardada devuelve lo mismo que devolvió al estimarla.
+- **Un bloqueo para no pagar dos veces.** Antes de llamar al modelo, la estimación pasa a `estimando` con un solo `UPDATE ... WHERE status IN (...) RETURNING`, y eso se guarda antes de la llamada. De dos clics o dos pestañas al mismo tiempo, solo uno la toma; el otro recibe un 409. Si la petición que la tomó se cae a la mitad, la estimación queda `estimando`, y a los 30 minutos otra petición puede tomarla.
+- **Reintentar solo lo que falló.** Si el plan falla, la estimación queda `fallida` con su inventario, y el reintento no vuelve a leer la reunión: si las respuestas habían cambiado el inventario, ese inventario se guardó antes de pedir el plan, y solo se repite el plan. El costo de la estimación suma también lo que se cobró por los intentos que fallaron.
+- **La transcripción se borra a los 90 días.** Trae datos de empleados, así que cada estimación se borra sola a los `RETENTION_DAYS` días de creada, y también se puede borrar a mano. El borrado corre al arrancar el servidor, al crear una estimación y al abrir el historial. El texto completo vive solo en la base de datos: el log sigue llevando datos de control.
+- **Sin base de datos, en memoria.** Sin `DATABASE_URL`, el servidor arranca igual, guarda en memoria y lo avisa en el log y en `/health`, para poder probar sin Docker. En producción, `DATABASE_URL` es obligatoria.
 
 ## Limitaciones conocidas
 
@@ -434,4 +508,6 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 - **Las frases dudosas y los nombres del plan se buscan con listas de palabras.** Una lista no reconoce la duda si cambian las palabras, y puede avisar de más. Por eso solo avisa y no cambia nada. Una lectura por significado, con *embeddings*, queda para las sesiones 7 y 8.
 - **El plan todavía pregunta después de estimar.** Si al plan le falta un dato del cliente, como la distancia a las canteras para los viajes, lo escribe como pregunta, pero eso pasa cuando la estimación ya está hecha: va a los puntos por confirmar y no al formulario. La lista de datos cubre lo que mueve las horas, y esas preguntas del plan no sacan nada de la estimación.
 - **Una persona tiene que revisar la propuesta antes de enviarla**, porque el modelo puede leer mal un dato de la transcripción.
-- **OpenAI está en la configuración, pero no está implementado.** Llega con el wrapper que permite usar varios proveedores.
+- **La tabla se crea, pero no se migra.** Al arrancar, el servidor crea la tabla si no existe. Si un día cambia su forma, hará falta Alembic para migrarla; el lugar está marcado en `app/adapters/postgres_repository.py`.
+- **La API no pide usuario ni contraseña.** Cualquiera que llegue al servidor puede leer el historial, con las transcripciones. Por eso, por ahora, la API y PostgreSQL deben correr solo en el equipo de quien estima.
+- **La interfaz todavía no guarda.** Streamlit llama directamente al servicio, sin pasar por la API, así que sus estimaciones no entran en el historial. Pasará a llamar a la API en el bloque 5.
