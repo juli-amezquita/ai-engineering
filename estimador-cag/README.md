@@ -80,6 +80,8 @@ El usuario y la contraseña son los de desarrollo que trae `docker-compose.yml`.
 | `DATABASE_URL` | Vacía | La PostgreSQL donde se guardan las estimaciones. Sin ella, se guardan en memoria y se pierden al apagar; en producción es obligatoria |
 | `RETENTION_DAYS` | `90` | Los días que se guarda cada estimación antes de borrarse sola, porque la transcripción trae datos de empleados |
 | `TEST_DATABASE_URL` | Vacía | Solo para los tests de integración, que vacían la tabla, así que el nombre de la base tiene que terminar en `_test` |
+| `RESPONSE_CACHE` | `false` | Con `true`, una llamada al modelo que ya se hizo se responde con lo guardado, sin llamar al modelo. Con ella, la misma reunión da siempre la primera estimación |
+| `RESPONSE_CACHE_TTL_HOURS` | `24` | Las horas que dura cada respuesta guardada. No pueden pasar de `RETENTION_DAYS`, porque la respuesta puede citar frases de la reunión |
 | `APP_ENV` | `development` | El entorno: `development`, `staging` o `production` |
 | `LOG_LEVEL` | `DEBUG` | Cuánto detalle muestran los logs de la aplicación |
 
@@ -199,7 +201,7 @@ Y devuelve `estimation_id` y `questions`, con `id`, `kind` (`reunion` si la dej�
 | `client_proposal` | La propuesta de valor y de negocio para el cliente, en Markdown |
 | `model`, `provider` | El modelo y el proveedor que respondieron |
 | `summary` | Las cifras clave que calcula Python (precio, honorarios, gastos, tarifa media, margen y caja); las semanas del cronograma y las que pidió el cliente (`requested_weeks`); los cambios que Python hizo en las etapas (`schedule_adjustments`); los puntos de alcance sin decidir; las alertas; y las horas que puso el modelo, que hay que revisar (`review_hours` y `review_items`) |
-| `usage` | Los tokens de todas las llamadas: de entrada, los que se escribieron y se leyeron de la caché, y de salida |
+| `usage` | Los tokens de todas las llamadas: de entrada, los que se escribieron y se leyeron de la caché del prompt del proveedor, y de salida. Con la caché de respuestas encendida, también cuántas llamadas salieron de ella (`cached_responses`), que no suman tokens ni costo |
 | `estimated_cost_usd` | El costo estimado de todas las llamadas al modelo |
 | `latency_ms`, `created_at` | Cuánto tardaron las llamadas y cuándo se hizo la estimación |
 
@@ -232,8 +234,10 @@ estimador-cag/
 │   │   └── estimations.py         # los endpoints de las preguntas, la estimación y el historial, y sus códigos de error
 │   ├── adapters/
 │   │   ├── pydantic_ai_llm.py     # el único que habla con los proveedores: PydanticAI, Claude y el respaldo de Gemini
-│   │   ├── postgres_repository.py # el único que habla con PostgreSQL: la tabla estimation_runs y el bloqueo
-│   │   └── memory_repository.py   # el repositorio en memoria, para los tests y para correr sin base de datos
+│   │   ├── postgres_repository.py # el repositorio en PostgreSQL: la tabla estimation_runs y el bloqueo
+│   │   ├── memory_repository.py   # el repositorio en memoria, para los tests y para correr sin base de datos
+│   │   ├── postgres_response_cache.py # la caché de respuestas en PostgreSQL: la tabla llm_response_cache
+│   │   └── memory_response_cache.py   # la caché de respuestas en memoria
 │   ├── schemas/
 │   │   ├── estimation.py          # lo que recibe y devuelve la API
 │   │   ├── inventory.py           # el inventario de alcance: requisitos, componentes y tamaños
@@ -243,6 +247,8 @@ estimador-cag/
 │   ├── services/
 │   │   ├── estimation_runs.py     # el historial: guarda cada estimación, la bloquea mientras se estima y la reintenta
 │   │   ├── repository_port.py     # el puerto del repositorio: la estimación guardada, sus estados y sus operaciones
+│   │   ├── response_cache.py      # la caché de respuestas: busca antes de cada llamada al modelo y guarda después
+│   │   ├── response_cache_port.py # el puerto de la caché: la respuesta guardada y sus operaciones
 │   │   ├── documents.py           # cómo se guarda en JSON cada parte de una estimación
 │   │   ├── responses.py           # las respuestas de la API, las mismas que se guardan
 │   │   ├── estimation_service.py  # encadena el modelo, el cronograma, el precio y los informes
@@ -444,6 +450,7 @@ Los tests no usan la clave real ni llaman a la API de ningún proveedor: fijan u
 - `/health`, Swagger, la API, cada código de error, incluido el 504 cuando la respuesta deja de llegar dos veces, y que el servidor no arranque sin la clave, ni en producción sin base de datos;
 - el historial, con el repositorio en memoria y con PostgreSQL, para comprobar que los dos se comportan igual: que dos peticiones al mismo tiempo sobre la misma estimación llamen al modelo una sola vez, que una estimación colgada se pueda retomar a los 30 minutos, que el reintento de un plan que falló no repita el inventario, que el costo cuente los intentos que fallaron, la retención de 90 días, el borrado y que de un error ajeno solo se guarde el tipo;
 - PostgreSQL: que la tabla use UUID, JSONB y TIMESTAMPTZ, que un `None` se guarde como NULL, que la API guarde en la base real y que el servidor no arranque si PostgreSQL no responde;
+- la caché de respuestas, en memoria y en PostgreSQL: que la misma llamada no vuelva al modelo, que cambie la clave con cualquier cosa que cambie la respuesta (un espacio en la reunión, el system prompt, el esquema, el modelo, `max_tokens` o el razonamiento), que venza a sus horas, que no guarde lo que respondió el respaldo ni una llamada que falló, que se apague por defecto, que el evaluador se la salte siempre, que una estimación que falla o se borra se lleve sus respuestas, que una caché caída no detenga la estimación y que sobreviva a un reinicio del servidor;
 - el inventario y las horas del catálogo, la llamada que completa las horas que faltan y el error si siguen faltando, y la unión del inventario con el plan;
 - las preguntas antes de estimar: que el modelo solo pueda marcar datos de la lista, que las preguntas lleven sus opciones y las dos que suma Python, que las respuestas se escriban como cambios de alcance y que sin respuestas no haya otra llamada;
 - las reglas de alcance: que lo que depende de una pregunta no se estime, que el esquema no tenga dónde escribir una suposición, las frases dudosas, el plan que nombra algo por confirmar y que las referencias cumplan las mismas reglas;
@@ -453,7 +460,7 @@ Los tests no usan la clave real ni llaman a la API de ningún proveedor: fijan u
 - el streaming: que el JSON del modelo se pueda leer cortado en cualquier punto, incluso en mitad de una tilde, que los avisos de cada paso lleguen en orden y que el texto vuelva a empezar si la llamada se repite;
 - la interfaz, con `AppTest` de Streamlit y servicios simulados: el formulario de preguntas con sus opciones, las respuestas que llegan al estimador, estimar sin responder, el avance mientras el modelo escribe, el panel lateral con los prompts exactos que usa el servicio y las métricas de cada llamada, los dos informes, el historial después de varias estimaciones, que un texto corto no llegue al modelo, el mensaje cuando la transcripción no es un proyecto y que sin clave no se abra la interfaz.
 
-El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en cada push a `mis-entregables` o a una rama `entregable-session-*`. Levanta un PostgreSQL de un solo uso, instala las dependencias exactas de `uv.lock`, pasa todos los tests, también los de integración, y arranca el servidor de verdad con la base de datos para comprobar `/health`, `/docs` y el historial.
+El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en cada push a `mis-entregables` o a una rama `entregable-session-*`. Levanta un PostgreSQL de un solo uso, instala las dependencias exactas de `uv.lock`, pasa todos los tests, también los de integración, y arranca el servidor de verdad con la base de datos y la caché de respuestas encendida para comprobar `/health`, `/docs` y el historial.
 
 ## Decisiones de diseño
 
@@ -489,12 +496,15 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 - **Un identificador por estimación, creado en el servicio.** `app/services/tracing.py` lo crea al empezar la estimación y lo lleva en el contexto de la tarea, así que el endpoint y Streamlit, que no pasa por HTTP, lo comparten, y cada log escrito dentro lo lleva solo. La API lo devuelve en `estimation_id`, la interfaz lo muestra en "Cómo se armó" y el evaluador lo guarda en cada llamada. Es también la clave con la que se guarda la estimación.
 - **La versión y la huella de cada system prompt.** Cada uno lleva una versión escrita en el código (`inventario-v1`, `horas-v1`, `plan-v1` y `borrador-v1`), que se sube a mano cuando cambian sus instrucciones, y una huella, los primeros 12 caracteres de su SHA-256, que cambia sola si cambia cualquier parte del texto, como el catálogo o las referencias. Así se sabe qué prompt usó cada llamada sin guardarlo en el log.
 
-- **Cada estimación se guarda en PostgreSQL, detrás de un puerto.** El historial (`app/services/estimation_runs.py`) guarda y lee con un repositorio que no sabe dónde vive (`app/services/repository_port.py`). Hay dos adaptadores: el de PostgreSQL, el único que importa SQLAlchemy, y uno en memoria, para los tests y para correr sin Docker. Los mismos tests corren con los dos, así que se comportan igual. PostgreSQL corre en Docker y escucha solo en `127.0.0.1`; FastAPI y Streamlit siguen fuera de Docker.
+- **Cada estimación se guarda en PostgreSQL, detrás de un puerto.** El historial (`app/services/estimation_runs.py`) guarda y lee con un repositorio que no sabe dónde vive (`app/services/repository_port.py`). Hay dos adaptadores: el de PostgreSQL, que con la caché de respuestas es lo único que importa SQLAlchemy, y uno en memoria, para los tests y para correr sin Docker. Los mismos tests corren con los dos, así que se comportan igual. PostgreSQL corre en Docker y escucha solo en `127.0.0.1`; FastAPI y Streamlit siguen fuera de Docker.
 - **Una sola tabla, con los documentos en JSONB.** `estimation_runs` guarda cada estimación en una fila: el `id` como UUID nativo, el estado, las fechas como TIMESTAMPTZ, y en JSONB la revisión del alcance, las preguntas, las respuestas, el inventario con las respuestas, el resultado, cada llamada al modelo con quién respondió, la versión y la huella de su prompt, y el error. Cada fila dice con qué versión de los documentos se escribió (`schema_version`). El resultado se guarda tal como lo devolvió la API, así que leer una estimación guardada devuelve lo mismo que devolvió al estimarla.
 - **Un bloqueo para no pagar dos veces.** Antes de llamar al modelo, la estimación pasa a `estimando` con un solo `UPDATE ... WHERE status IN (...) RETURNING`, y eso se guarda antes de la llamada. De dos clics o dos pestañas al mismo tiempo, solo uno la toma; el otro recibe un 409. Si la petición que la tomó se cae a la mitad, la estimación queda `estimando`, y a los 30 minutos otra petición puede tomarla.
 - **Reintentar solo lo que falló.** Si el plan falla, la estimación queda `fallida` con su inventario, y el reintento no vuelve a leer la reunión: si las respuestas habían cambiado el inventario, ese inventario se guardó antes de pedir el plan, y solo se repite el plan. El costo de la estimación suma también lo que se cobró por los intentos que fallaron.
 - **La transcripción se borra a los 90 días.** Trae datos de empleados, así que cada estimación se borra sola a los `RETENTION_DAYS` días de creada, y también se puede borrar a mano. El borrado corre al arrancar el servidor, al crear una estimación y al abrir el historial. El texto completo vive solo en la base de datos: el log sigue llevando datos de control.
 - **Sin base de datos, en memoria.** Sin `DATABASE_URL`, el servidor arranca igual, guarda en memoria y lo avisa en el log y en `/health`, para poder probar sin Docker. En producción, `DATABASE_URL` es obligatoria.
+- **Una caché de respuestas, apagada por defecto.** Con `RESPONSE_CACHE=true`, si llega otra vez la misma llamada al modelo, se responde con lo que el modelo dijo la primera vez, en milisegundos y sin costo. Está apagada porque la misma reunión da estimaciones distintas de una llamada a otra, y con la caché se repetiría siempre la primera; además, un presupuesto casi nunca se procesa dos veces. No es la caché del prompt del proveedor: esa abarata cada llamada, y esta la evita.
+- **La caché guarda cada llamada al modelo, no la estimación.** Va delante del adaptador (`app/services/response_cache.py`), que no sabe que existe, y se consulta antes de cada llamada. Python vuelve a calcular las horas, el cronograma y el precio cada vez, así que un cambio en ese código se ve de inmediato y no cuando vence la caché. La clave es la huella SHA-256 del system prompt, el mensaje, el esquema de la respuesta, el modelo principal y lo que se le envía, como `max_tokens` o el razonamiento. Si cambian las referencias, cambia la clave del plan y la del inventario sigue valiendo. Vive en la misma base que las estimaciones, en la tabla `llm_response_cache`, y cada respuesta vence a las `RESPONSE_CACHE_TTL_HOURS` horas.
+- **Qué no se guarda en la caché.** Lo que respondió el respaldo, porque es la segunda opción y se repetiría aunque Claude ya esté disponible, y las llamadas que fallaron. Si una estimación falla, sus respuestas salen de la caché, para que el reintento no repita una respuesta que Python rechazó; si se borra, también, porque las respuestas pueden citar frases de la reunión. El evaluador de consistencia se la salta siempre, porque mide cuánto varía el modelo. Y si la caché falla, la llamada sigue al modelo: la caché nunca detiene una estimación. Cada acierto queda en el log (`llm.cache.hit`) con lo que costó la respuesta original, que es lo que se ahorró, y el informe interno avisa qué llamadas salieron de la caché.
 
 ## Limitaciones conocidas
 
@@ -510,4 +520,6 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 - **Una persona tiene que revisar la propuesta antes de enviarla**, porque el modelo puede leer mal un dato de la transcripción.
 - **La tabla se crea, pero no se migra.** Al arrancar, el servidor crea la tabla si no existe. Si un día cambia su forma, hará falta Alembic para migrarla; el lugar está marcado en `app/adapters/postgres_repository.py`.
 - **La API no pide usuario ni contraseña.** Cualquiera que llegue al servidor puede leer el historial, con las transcripciones. Por eso, por ahora, la API y PostgreSQL deben correr solo en el equipo de quien estima.
-- **La interfaz todavía no guarda.** Streamlit llama directamente al servicio, sin pasar por la API, así que sus estimaciones no entran en el historial. Pasará a llamar a la API en el bloque 5.
+- **La interfaz todavía no guarda.** Streamlit llama directamente al servicio, sin pasar por la API, así que sus estimaciones no entran en el historial ni usan la caché de respuestas. Pasará a llamar a la API en el bloque 5.
+- **Con la caché encendida, no hay forma de pedir una estimación nueva desde la API.** La misma reunión con las mismas respuestas da la estimación guardada hasta que vence. Para pedir otra hay que apagar `RESPONSE_CACHE` o esperar las horas de `RESPONSE_CACHE_TTL_HOURS`.
+- **La caché solo reconoce el texto idéntico.** Un espacio de más o un saludo distinto en la transcripción ya es otra clave. Una caché por significado sería arriesgada aquí: dos reuniones del mismo proyecto, una con un requisito cambiado, se parecen lo suficiente como para devolver la estimación de la otra.

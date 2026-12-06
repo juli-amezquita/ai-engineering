@@ -97,10 +97,17 @@ class EstimateRequest(BaseModel):
 class TokenUsage(BaseModel):
     """Suma de las llamadas al modelo: el inventario, la que completa horas si hizo falta, y el plan."""
 
-    input_tokens: int = Field(description="Entrada que no salió de la caché")
-    cache_creation_input_tokens: int = Field(description="Entrada escrita en la caché")
-    cache_read_input_tokens: int = Field(description="Entrada leída de la caché")
+    input_tokens: int = Field(description="Entrada que no salió de la caché del prompt del proveedor")
+    cache_creation_input_tokens: int = Field(description="Entrada escrita en la caché del prompt del proveedor")
+    cache_read_input_tokens: int = Field(description="Entrada leída de la caché del prompt del proveedor")
     output_tokens: int = Field(description="Salida, con los tokens de thinking")
+    cached_responses: int = Field(
+        default=0,
+        description=(
+            "Llamadas que se respondieron con la caché de respuestas del estimador, sin llamar al modelo "
+            "(RESPONSE_CACHE): no suman tokens ni costo"
+        ),
+    )
 
 
 class ScopeQuestionOut(BaseModel):

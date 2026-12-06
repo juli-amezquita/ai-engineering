@@ -54,9 +54,10 @@ jobs:
       - name: Tests de estructura, cálculos, servicio del LLM, API e integración con PostgreSQL
         run: uv run pytest -q
 
-      - name: Arrancar el servidor con PostgreSQL y comprobar /health, /docs y el historial
+      - name: Arrancar el servidor con PostgreSQL y la caché, y comprobar /health, /docs y el historial
         env:
-          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}  # al arrancar crea la tabla si no existe
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}  # al arrancar crea las tablas si no existen
+          RESPONSE_CACHE: "true"  # apagada por defecto; aquí se enciende para crear su tabla
         run: |
           # Con el Python del entorno y no con `uv run`: un proceso de uv vivo bloquea la caché,
           # y la limpieza final de setup-uv (uv cache prune) espera 5 minutos y falla.
@@ -69,7 +70,7 @@ jobs:
           done
           cat uvicorn.log
           # "provider" asegura que responde este servicio y no otro que escuche en el puerto
-          curl -sf http://localhost:8000/health | tee /dev/stderr | grep -q '"status":"ok".*"provider":"anthropic".*"database":"postgres"'
+          curl -sf http://localhost:8000/health | tee /dev/stderr | grep -q '"status":"ok".*"provider":"anthropic".*"database":"postgres".*"response_cache":"postgres"'
           curl -sf -o /dev/null http://localhost:8000/docs
           curl -sf http://localhost:8000/openapi.json | grep -q '/api/v1/estimate'
           curl -sf http://localhost:8000/api/v1/estimates | grep -q '"estimations"'

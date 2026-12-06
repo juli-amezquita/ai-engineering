@@ -15,6 +15,9 @@ La llamada es single-turn, el modo transaccional del ejercicio:
 mantiene como línea base del evaluador de consistencia; el estimador usa el inventario y el plan
 (app/services/plan_service.py).
 
+Si la caché de respuestas está encendida (app/services/response_cache.py), `call_structured` la
+pone delante del adaptador: una llamada que ya se hizo se responde sin llamar al modelo.
+
 Los errores, los precios y el registro de cada llamada se definen en el puerto y se exponen aquí
 también, porque el router, la interfaz y el evaluador los importan desde este módulo.
 """
@@ -41,6 +44,7 @@ from app.services.llm_port import (
     estimate_cost_usd,
 )
 from app.services.prompt_builder import DRAFT_PROMPT_VERSION, build_system_prompt, build_user_message
+from app.services.response_cache import with_response_cache
 
 __all__ = [
     "CallUsage",
@@ -133,9 +137,10 @@ async def call_structured(
 
     La usan el borrador, el inventario, las horas que faltan y el plan. `label` nombra la llamada en
     el log y en las métricas, y `prompt_version` dice qué versión del system prompt usa. Los
-    reintentos, el respaldo y el log de cada llamada los hace el adaptador.
+    reintentos, el respaldo y el log de cada llamada los hace el adaptador; la caché de respuestas,
+    si está encendida, va delante.
     """
-    return await get_llm().call(
+    return await with_response_cache(get_llm()).call(
         system_prompt, user_message, schema, label=label, on_text=on_text, prompt_version=prompt_version
     )
 
@@ -147,7 +152,7 @@ def answered_by(calls: Sequence[CallUsage]) -> str:
 
 
 def model_warnings(calls: Sequence[CallUsage]) -> list[str]:
-    """Las alertas del informe interno sobre quién respondió: el respaldo u otro modelo."""
+    """Las alertas del informe interno sobre quién respondió: el respaldo, otro modelo o la caché."""
     warnings = []
     fallbacks = [call for call in calls if call.fallback_reason]
     if fallbacks:
@@ -164,6 +169,13 @@ def model_warnings(calls: Sequence[CallUsage]) -> list[str]:
     if redirected:
         detail = "; ".join(f"se pidió {call.requested_model} y respondió {call.model}" for call in redirected)
         warnings.append(f"El proveedor respondió con otro modelo: {detail}. Revisa la configuración.")
+    cached = [call.label or "una llamada" for call in calls if call.from_cache]
+    if cached:
+        warnings.append(
+            f"Salió de la caché de respuestas, sin llamar al modelo: {', '.join(cached)}. Es la respuesta "
+            "que dio el modelo la primera vez que recibió lo mismo, no una nueva: la misma reunión puede "
+            "dar otra estimación. Para pedir una nueva, apaga RESPONSE_CACHE o espera a que venza."
+        )
     return warnings
 
 

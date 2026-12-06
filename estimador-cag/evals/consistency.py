@@ -30,6 +30,10 @@ los dio el código de su día.
 
 La carpeta guarda los borradores, que no llevan nombres (lo exigen las reglas del prompt), y una
 huella de la transcripción, nunca su texto.
+
+Cada llamada se salta la caché de respuestas (app/services/response_cache.py), aunque esté
+encendida: el evaluador mide cuánto varía el modelo, y con la caché solo la primera llamada
+llegaría al modelo y la variación daría 0 %.
 """
 
 import argparse
@@ -65,6 +69,7 @@ from app.services.llm_service import (
 from app.services.plan_service import generate_draft_from_inventory, get_plan_prompt
 from app.services.planning import build_plan
 from app.services.pricing import WARNING, price_project
+from app.services.response_cache import skip_cache
 from app.services.scope_rules import scope_warnings
 from app.services.tracing import estimation_scope, fingerprint
 
@@ -147,7 +152,8 @@ async def call_once(
 ) -> dict:
     """Una llamada. Si falla, el error se guarda como un resultado más: también cuenta."""
     start = time.perf_counter()
-    with estimation_scope() as estimation_id:  # cada llamada es una estimación aparte en el log
+    # Cada llamada es una estimación aparte en el log, y siempre llega al modelo.
+    with estimation_scope() as estimation_id, skip_cache():
         try:
             result = await generate(transcription, scope_changes)
         except FATAL_ERRORS:

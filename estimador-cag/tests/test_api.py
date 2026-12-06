@@ -102,6 +102,8 @@ def test_health(client):
         "fallback_model": None,  # sin GEMINI_API_KEY no hay respaldo
         "database": "memoria",  # sin DATABASE_URL
         "retention_days": 90,
+        "response_cache": "apagada",  # por defecto
+        "response_cache_ttl_hours": None,
     }
 
 

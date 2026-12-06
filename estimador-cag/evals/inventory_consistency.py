@@ -10,6 +10,7 @@ una opción supuesta (los inventarios de antes del 2 de diciembre), lo que queda
 acordado que depende de una pregunta, lo estimado con una frase dudosa en la reunión y los datos de
 la lista (app/context/checklist.py) que la reunión no da.
 
+Cada llamada pasa por `consistency.call_once`, así que también se salta la caché de respuestas.
 Cada llamada cuesta dinero, así que no corre en los tests ni en el pipeline:
 
     uv run python -m evals.inventory_consistency run transcripciones/onboarding_seguridad_canteras.txt --runs 10 --label inventario-v1

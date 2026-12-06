@@ -16,3 +16,7 @@ class HealthResponse(BaseModel):
         description="Dónde se guardan las estimaciones: en PostgreSQL, o en memoria si falta DATABASE_URL"
     )
     retention_days: int = Field(description="Días que se guarda cada estimación antes de borrarse sola")
+    response_cache: Literal["apagada", "postgres", "memoria"] = Field(
+        description="La caché de respuestas: apagada (por defecto), o encendida en PostgreSQL o en memoria"
+    )
+    response_cache_ttl_hours: float | None = Field(description="Horas que dura cada respuesta guardada, si está encendida")

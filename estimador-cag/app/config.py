@@ -14,8 +14,14 @@ Google Cloud de la máquina (Application Default Credentials) en lugar de las AP
 Las estimaciones se guardan en la PostgreSQL de `DATABASE_URL`. Sin ella, se guardan en memoria y
 se pierden al apagar el servidor, así que en producción es obligatoria. Cada estimación se borra a
 los `RETENTION_DAYS` días, porque la transcripción trae datos de empleados.
+
+La caché de respuestas (app/services/response_cache.py) está apagada por defecto. Con
+`RESPONSE_CACHE=true`, una llamada al modelo que ya se hizo se responde con lo guardado durante
+`RESPONSE_CACHE_TTL_HOURS` horas, en la misma base que las estimaciones. Ese tiempo no puede pasar
+de la retención, porque las respuestas pueden citar frases de la reunión.
 """
 
+from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
@@ -70,6 +76,11 @@ class Settings(BaseSettings):
     DATABASE_URL: SecretStr | None = None
     RETENTION_DAYS: int = Field(default=90, gt=0)  # días que se guarda cada estimación
 
+    # Caché de respuestas: apagada por defecto, porque con ella la misma reunión da siempre la
+    # primera estimación. Las 24 horas son las que propone la lectura 6 para el estimador.
+    RESPONSE_CACHE: bool = False
+    RESPONSE_CACHE_TTL_HOURS: float = Field(default=24, gt=0)
+
     # Aplicación
     APP_ENV: Literal["development", "staging", "production"] = "development"
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "DEBUG"
@@ -109,7 +120,16 @@ class Settings(BaseSettings):
             )
         if self.APP_ENV == "production" and self.database_url is None:
             raise ValueError("En producción hace falta DATABASE_URL: en memoria, las estimaciones se pierden al apagar.")
+        if self.RESPONSE_CACHE_TTL_HOURS > self.RETENTION_DAYS * 24:
+            raise ValueError(
+                "RESPONSE_CACHE_TTL_HOURS no puede pasar de RETENTION_DAYS: las respuestas guardadas "
+                "pueden citar frases de la reunión y no deben durar más que la estimación."
+            )
         return self
+
+    @property
+    def response_cache_ttl(self) -> timedelta:
+        return timedelta(hours=self.RESPONSE_CACHE_TTL_HOURS)
 
     @property
     def database_url(self) -> str | None:

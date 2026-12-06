@@ -1,6 +1,7 @@
 """El repositorio en PostgreSQL: cada estimación es una fila de la tabla `estimation_runs`.
 
-Es el único módulo que importa SQLAlchemy (lo comprueba tests/test_structure.py). Usa SQLAlchemy
+Con la caché de respuestas (app/adapters/postgres_response_cache.py), que usa su misma conexión,
+es lo único que importa SQLAlchemy (lo comprueba tests/test_structure.py). Usa SQLAlchemy
 con asyncio y el driver asyncpg, así que ninguna consulta bloquea al servidor mientras espera.
 
 Decisiones:
@@ -84,7 +85,7 @@ def asyncpg_url(url: str) -> str:
     return url
 
 
-def _uuid(estimation_id: str) -> uuid.UUID | None:
+def uuid_or_none(estimation_id: str) -> uuid.UUID | None:
     try:
         return uuid.UUID(estimation_id)
     except ValueError:
@@ -157,7 +158,7 @@ class PostgresEstimationRepository:
             await session.commit()
 
     async def get(self, estimation_id: str) -> EstimationRecord | None:
-        key = _uuid(estimation_id)
+        key = uuid_or_none(estimation_id)
         if key is None:
             return None
         async with self._sessions() as session:
@@ -178,7 +179,7 @@ class PostgresEstimationRepository:
         now: datetime,
         answers: list[Document] | None = None,
     ) -> EstimationRecord | None:
-        key = _uuid(estimation_id)
+        key = uuid_or_none(estimation_id)
         if key is None:
             return None
         claimable = or_(
@@ -212,7 +213,7 @@ class PostgresEstimationRepository:
         )
 
     async def delete(self, estimation_id: str) -> bool:
-        key = _uuid(estimation_id)
+        key = uuid_or_none(estimation_id)
         if key is None:
             return False
         statement = delete(EstimationRun).where(EstimationRun.id == key).returning(EstimationRun.id)
@@ -233,7 +234,7 @@ class PostgresEstimationRepository:
 
     async def _update(self, estimation_id: str, **values: Any) -> None:
         """Si la estimación se borró mientras se estimaba, el UPDATE no encuentra filas y no pasa nada."""
-        key = _uuid(estimation_id)
+        key = uuid_or_none(estimation_id)
         if key is None:
             return
         statement = (

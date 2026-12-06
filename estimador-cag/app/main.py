@@ -15,6 +15,9 @@ Decisiones:
   no la hay, con un aviso en el log. El repositorio se abre al arrancar (y crea la tabla si no
   existe), borra las estimaciones que pasaron la retención y se cierra al apagar. Si PostgreSQL no
   responde, el servidor no arranca.
+- La caché de respuestas solo se abre con `RESPONSE_CACHE=true`, en el mismo lugar que las
+  estimaciones: en PostgreSQL, con la misma conexión, o en memoria. Se enciende para todo el
+  proceso al arrancar y se apaga al cerrar (app/services/response_cache.py).
 - GET / redirige a /docs, para que abrir el servidor en el navegador lleve a la documentación.
 """
 
@@ -26,13 +29,17 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 
 from app.adapters.memory_repository import InMemoryEstimationRepository
+from app.adapters.memory_response_cache import InMemoryResponseCache
 from app.adapters.postgres_repository import PostgresEstimationRepository
+from app.adapters.postgres_response_cache import PostgresResponseCache
 from app.config import Settings, get_settings
 from app.logging_config import configure_logging, log_event
 from app.routers import estimations
 from app.schemas.health import HealthResponse
 from app.services.estimation_runs import EstimationRuns
 from app.services.repository_port import EstimationRepository
+from app.services.response_cache import use_response_cache
+from app.services.response_cache_port import ResponseCache
 
 APP_VERSION = "0.1.0"  # la de pyproject.toml
 
@@ -70,16 +77,27 @@ async def open_repository(settings: Settings) -> EstimationRepository:
     return await PostgresEstimationRepository.connect(settings.database_url)
 
 
+async def open_response_cache(settings: Settings, repository: EstimationRepository) -> ResponseCache | None:
+    """Con RESPONSE_CACHE=true, la caché en el mismo lugar que las estimaciones; si no, ninguna."""
+    if not settings.RESPONSE_CACHE:
+        return None
+    if isinstance(repository, PostgresEstimationRepository):
+        return await PostgresResponseCache.connect(repository.engine)
+    return InMemoryResponseCache()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()  # si falta la API key, el arranque se detiene aquí
     configure_logging(settings.LOG_LEVEL)
     repository = await open_repository(settings)  # si PostgreSQL no responde, también
     app.state.repository = repository
+    use_response_cache(await open_response_cache(settings, repository), settings.response_cache_ttl)
     log_event(
         logger, "app.started", environment=settings.APP_ENV, provider=settings.provider,
         model=settings.LLM_MODEL, fallback_model=settings.fallback_model,
         database=database_kind(settings), retention_days=settings.RETENTION_DAYS,
+        response_cache=response_cache_kind(settings), response_cache_ttl_hours=response_cache_ttl_hours(settings),
     )
     if settings.fallback_model is None:
         log_event(logger, "app.without_fallback", logging.WARNING, model=settings.LLM_MODEL)
@@ -89,11 +107,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        use_response_cache(None)
         await repository.close()
 
 
 def database_kind(settings: Settings) -> str:
     return "memoria" if settings.database_url is None else "postgres"
+
+
+def response_cache_kind(settings: Settings) -> str:
+    return database_kind(settings) if settings.RESPONSE_CACHE else "apagada"
+
+
+def response_cache_ttl_hours(settings: Settings) -> float | None:
+    return settings.RESPONSE_CACHE_TTL_HOURS if settings.RESPONSE_CACHE else None
 
 
 app = FastAPI(
@@ -118,6 +145,8 @@ async def health() -> HealthResponse:
         fallback_model=settings.fallback_model,
         database=database_kind(settings),
         retention_days=settings.RETENTION_DAYS,
+        response_cache=response_cache_kind(settings),
+        response_cache_ttl_hours=response_cache_ttl_hours(settings),
     )
 
 

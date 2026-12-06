@@ -21,6 +21,10 @@ Decisiones:
   `RETENTION_DAYS` días de creada (90 por defecto). El borrado corre al arrancar el servidor, al
   crear una estimación y al abrir el historial; también se puede borrar una a mano.
 - El texto de la transcripción y de los informes vive solo aquí: el log lleva datos de control.
+- Si la caché de respuestas está encendida (app/services/response_cache.py), una estimación que
+  falla o se borra se lleva sus respuestas de la caché: el reintento vuelve a llamar al modelo, y
+  lo que el modelo respondió sobre esa reunión no se queda guardado aparte. Las respuestas
+  vencidas se borran con las estimaciones viejas.
 """
 
 import logging
@@ -45,6 +49,7 @@ from app.services.documents import (
 from app.services.estimation_service import EstimationResult, ScopeReview, estimate, review_scope
 from app.services.inventory_service import InventoryResult
 from app.services.repository_port import EstimationRecord, EstimationRepository, Status
+from app.services.response_cache import forget_estimation, purge_expired_responses
 from app.services.responses import detail, estimate_response, overview, questions_response
 from app.services.scope_questions import ScopeAnswer
 from app.services.tracing import estimation_scope, new_estimation_id
@@ -93,7 +98,11 @@ class EstimationRuns:
         """La revisión del alcance, guardada como una estimación `revisada`."""
         await self.purge()
         with estimation_scope(new_estimation_id()) as estimation_id:
-            review = await self.reviewer(transcription, scope_changes)
+            try:
+                review = await self.reviewer(transcription, scope_changes)
+            except Exception:
+                await forget_estimation(estimation_id, "fallida")
+                raise
             now = self.clock()
             await self.repository.add(EstimationRecord(
                 id=estimation_id,
@@ -136,12 +145,15 @@ class EstimationRuns:
         if not await self.repository.delete(estimation_id):
             raise EstimationNotFoundError(estimation_id)
         with estimation_scope(estimation_id):
+            await forget_estimation(estimation_id, "borrada")
             log_event(logger, "estimation.deleted")
 
     async def purge(self) -> int:
-        """Borra las que pasaron los días de retención. Devuelve cuántas borró."""
-        cutoff = self.clock() - timedelta(days=self.retention_days)
-        deleted = await self.repository.delete_created_before(cutoff)
+        """Borra las que pasaron los días de retención, y las respuestas vencidas de la caché.
+        Devuelve cuántas estimaciones borró."""
+        now = self.clock()
+        await purge_expired_responses(now)
+        deleted = await self.repository.delete_created_before(now - timedelta(days=self.retention_days))
         if deleted:
             log_event(logger, "estimations.purged", deleted=deleted, retention_days=self.retention_days)
         return deleted
@@ -189,6 +201,7 @@ class EstimationRuns:
                 await self.repository.fail(
                     record.id, error_document(error), discarded_cost_usd=discarded, now=self.clock()
                 )
+                await forget_estimation(record.id, "fallida")
                 log_event(logger, "estimation.saved", status=Status.FAILED.value, error=type(error).__name__)
                 raise
             response = estimate_response(result)

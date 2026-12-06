@@ -9,7 +9,9 @@
 - `open_repository` prueba el historial con los dos repositorios: en memoria siempre, y en
   PostgreSQL si hay `TEST_DATABASE_URL` (en el entorno o en el `.env`, lo único que se lee de él).
   Esos tests van marcados como `integration` y vacían la tabla, así que la base tiene que terminar
-  en `_test`.
+  en `_test`. `open_response_cache` hace lo mismo con la caché de respuestas.
+- La caché de respuestas está apagada en cada test, y se vuelve a apagar al terminar, aunque el
+  test la haya encendido.
 """
 
 import asyncio
@@ -30,11 +32,14 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 from app.adapters.memory_repository import InMemoryEstimationRepository
+from app.adapters.memory_response_cache import InMemoryResponseCache
 from app.adapters.postgres_repository import PostgresEstimationRepository, asyncpg_url
+from app.adapters.postgres_response_cache import PostgresResponseCache
 from app.adapters.pydantic_ai_llm import build_llm, sent_schema
 from app.config import ENV_FILE, Settings, get_settings
 from app.context.examples import ESTIMATION_EXAMPLES
 from app.services import llm_service
+from app.services.response_cache import use_response_cache
 
 FAKE_KEY = "sk-ant-clave-falsa-para-tests"
 FAKE_GEMINI_KEY = "gemini-clave-falsa-para-tests"
@@ -50,11 +55,13 @@ def isolated_settings(monkeypatch):
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("LOG_LEVEL", "INFO")
     for name in ("GEMINI_API_KEY", "LLM_FALLBACK_MODEL", "USE_VERTEX_AI", "GCP_PROJECT_ID", "GCP_LOCATION",
-                 "DATABASE_URL", "RETENTION_DAYS"):
+                 "DATABASE_URL", "RETENTION_DAYS", "RESPONSE_CACHE", "RESPONSE_CACHE_TTL_HOURS"):
         monkeypatch.delenv(name, raising=False)
     get_settings.cache_clear()
     REAL_GET_LLM.cache_clear()
+    use_response_cache(None)
     yield
+    use_response_cache(None)
     get_settings.cache_clear()
     REAL_GET_LLM.cache_clear()
 
@@ -334,6 +341,26 @@ def open_repository(request):
         return memory
     url = request.getfixturevalue("postgres_url")
     return lambda: empty_postgres(url)
+
+
+async def empty_response_cache(url: str) -> tuple[PostgresEstimationRepository, PostgresResponseCache]:
+    """El repositorio vacío y la caché vacía, con la misma conexión, como en main.py."""
+    repository = await empty_postgres(url)
+    cache = await PostgresResponseCache.connect(repository.engine)
+    async with repository.engine.begin() as connection:
+        await connection.execute(text("TRUNCATE llm_response_cache"))
+    return repository, cache
+
+
+@pytest.fixture(params=["memoria", pytest.param("postgres", marks=pytest.mark.integration)])
+def open_response_cache(request):
+    """Abre un repositorio y una caché vacíos, en el mismo lugar, como main.py."""
+    if request.param == "memoria":
+        async def memory():
+            return InMemoryEstimationRepository(), InMemoryResponseCache()
+        return memory
+    url = request.getfixturevalue("postgres_url")
+    return lambda: empty_response_cache(url)
 
 
 def with_repository(open_repository, scenario):

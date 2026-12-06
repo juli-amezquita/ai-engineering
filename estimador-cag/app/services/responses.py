@@ -33,6 +33,7 @@ def usage(calls: Sequence[CallUsage]) -> TokenUsage:
         cache_creation_input_tokens=sum(call.cache_creation_input_tokens for call in calls),
         cache_read_input_tokens=sum(call.cache_read_input_tokens for call in calls),
         output_tokens=sum(call.output_tokens for call in calls),
+        cached_responses=sum(call.from_cache for call in calls),
     )
 
 

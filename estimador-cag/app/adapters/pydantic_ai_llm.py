@@ -263,6 +263,15 @@ class PydanticAILLM:
         self.candidates = tuple(candidates)
         self.sleep = sleep
 
+    @property
+    def identity(self) -> dict[str, object]:
+        """El modelo principal y todo lo que se le envía además del prompt: la caché de respuestas
+        lo pone en su clave. Solo el principal, porque la caché no guarda lo que responde el
+        respaldo. Hoy no se envía el nivel de razonamiento, así que Haiku razona a su manera; si
+        algún día se envía, va en `settings` y cambia la clave."""
+        primary = self.candidates[0]
+        return {"provider": primary.provider, "model": primary.model_name, "settings": dict(primary.settings)}
+
     async def call(
         self,
         system_prompt: str,

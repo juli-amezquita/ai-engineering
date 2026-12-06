@@ -25,7 +25,7 @@ públicos de cada proveedor y son la cifra oficial del estimador. PydanticAI tra
 (genai-prices): el 2026-12-04 daba las mismas cifras para los dos modelos.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
@@ -170,6 +170,10 @@ class CallUsage:
     # el catálogo o las estimaciones de referencia.
     prompt_version: str = ""
     prompt_hash: str = ""
+    # La respuesta salió de la caché de respuestas del estimador (app/services/response_cache.py),
+    # sin llamar al modelo: no tiene tokens ni costo. No es la caché del prompt del proveedor, la de
+    # `cache_read_input_tokens`, que abarata una llamada pero no la evita.
+    from_cache: bool = False
 
     @property
     def total_input_tokens(self) -> int:
@@ -202,6 +206,13 @@ class CallUsage:
 
 class StructuredLLM(Protocol):
     """Una llamada al modelo con respuesta estructurada: lo único que necesitan los servicios."""
+
+    @property
+    def identity(self) -> Mapping[str, object]:
+        """El modelo principal y sus parámetros, como `max_tokens` o el nivel de razonamiento si se
+        envía: lo que, además del prompt y del esquema, cambia la respuesta. La caché de respuestas
+        lo pone en su clave."""
+        ...
 
     async def call(
         self,
