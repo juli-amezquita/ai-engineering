@@ -82,6 +82,7 @@ El usuario y la contraseña son los de desarrollo que trae `docker-compose.yml`.
 | `TEST_DATABASE_URL` | Vacía | Solo para los tests de integración, que vacían la tabla, así que el nombre de la base tiene que terminar en `_test` |
 | `RESPONSE_CACHE` | `false` | Con `true`, una llamada al modelo que ya se hizo se responde con lo guardado, sin llamar al modelo. Con ella, la misma reunión da siempre la primera estimación |
 | `RESPONSE_CACHE_TTL_HOURS` | `24` | Las horas que dura cada respuesta guardada. No pueden pasar de `RETENTION_DAYS`, porque la respuesta puede citar frases de la reunión |
+| `ESTIMATOR_API_URL` | `http://127.0.0.1:8000` | Dónde encuentra la interfaz a la API. Solo la lee la interfaz |
 | `APP_ENV` | `development` | El entorno: `development`, `staging` o `production` |
 | `LOG_LEVEL` | `DEBUG` | Cuánto detalle muestran los logs de la aplicación |
 
@@ -89,24 +90,32 @@ El `.env` nunca entra en git. Si falta la clave del modelo principal, el servido
 
 ### La interfaz
 
+La interfaz es un cliente de la API, así que primero arranca la API, en una terminal:
+
+```bash
+uv run uvicorn app.main:app
+```
+
+Y después la interfaz, en otra:
+
 ```bash
 uv run streamlit run streamlit_app.py
 ```
 
-Se abre en <http://localhost:8501>. Es un formulario guiado, no un chat, y funciona en dos pasos:
+Se abre en <http://localhost:8501> y busca la API en `http://127.0.0.1:8000`; si corre en otra dirección, ponla en `ESTIMATOR_API_URL`. Si no encuentra la API, lo dice y no sigue. Es un formulario guiado, no un chat, y funciona en dos pasos:
 
-1. **Pegas la transcripción y pulsas «Revisar el alcance».** Un recuadro de estado muestra los requisitos que el modelo va encontrando en la reunión, cada uno con su estado. Tarda unos 40 segundos.
+1. **Pegas la transcripción y pulsas «Revisar el alcance».** Si quieres, le das un nombre para encontrarla en el historial. Un recuadro de estado muestra los requisitos que el modelo va encontrando en la reunión, cada uno con su estado. Tarda unos 40 segundos.
 2. **Respondes lo que falta.** Aparecen juntas las preguntas que la reunión dejó abiertas y los datos que faltan, cada una con sus opciones como botones, más «Otra respuesta» y «Todavía no se sabe». Debajo de las de la reunión se ve qué no se estima si quedan sin responder. Respondes lo que sabes y pulsas «Estimar con estas respuestas», o «Estimar sin responder». Si la reunión responde todo, solo aparece el botón «Estimar».
 
 La estimación se va escribiendo en pantalla: el recuadro de estado muestra el resumen del proyecto y la propuesta de valor mientras el modelo los escribe, y los pasos que hace Python, como el total de horas del catálogo. Al terminar aparecen dos pestañas: el informe interno y la propuesta para el cliente. Sin respuestas, la estimación usa el inventario de la revisión y no hace otra llamada; con respuestas, repite el inventario una vez. En la reunión de las canteras, con seis respuestas, todo tardó unos dos minutos.
 
-Cada transcripción es una estimación nueva, y las anteriores siguen en pantalla hasta que recargas la página, con la transcripción, los pasos y las respuestas en desplegables.
+Todo queda guardado en el historial de la API. El selector «Estimaciones guardadas» abre cualquiera, también las de otra sesión o las que se hicieron con la API, y lo que se ve depende de su estado: si falta estimar, sus preguntas; si está completa, los informes, con la transcripción, los pasos y las respuestas en desplegables; y si falló, el error y un botón para reintentar desde donde falló.
 
-El panel lateral muestra lo que recibe el modelo, de solo lectura. Arriba están los tres system prompts (el del inventario, el del plan y el corto que completa las horas que faltan) y las tres estimaciones de referencia, tal como entran al prompt del plan. Salen de las mismas funciones que usa el servicio, así que son exactamente los que se envían. Abajo están las métricas de la última estimación: el modelo y, para cada llamada y en total, los tokens de entrada y de salida y el tiempo, además del costo estimado. Los tokens de entrada incluyen el system prompt que se escribe en la caché del proveedor o se lee de ella, porque Anthropic los cuenta aparte, y sin ellos el inventario parecería tener 1,656 tokens de entrada cuando su system prompt solo ya tiene unos 7,900.
+El panel lateral muestra lo que recibe el modelo, de solo lectura. Arriba están los tres system prompts (el del inventario, el del plan y el corto que completa las horas que faltan), con su versión y su huella, y las tres estimaciones de referencia, tal como entran al prompt del plan. Los da `GET /api/v1/context`, que sale de las mismas funciones que usa el servicio, así que son exactamente los que se envían. Abajo están las métricas de la estimación abierta: el modelo y, para cada llamada y en total, los tokens de entrada y de salida y el tiempo, además del costo estimado. Los tokens de entrada incluyen el system prompt que se escribe en la caché del proveedor o se lee de ella, porque Anthropic los cuenta aparte, y sin ellos el inventario parecería tener 1,656 tokens de entrada cuando su system prompt solo ya tiene unos 7,900.
 
-No hace falta arrancar FastAPI. Por eso la interfaz todavía no guarda las estimaciones: eso lo hace la API, y la interfaz pasará a llamarla en el bloque 5. Llama directamente al mismo servicio que usa la API, así que el system prompt, el catálogo, las referencias y los cálculos son los mismos, y lee la clave del mismo `.env`. También valida la transcripción con las mismas reglas, entre 50 y 200,000 caracteres, y explica los errores en pantalla.
+La interfaz no importa ningún servicio: pide todo a la API con `api_client.py` y lee las respuestas con los esquemas de la API, que son el contrato. Por eso no necesita las claves, que solo lee el servidor. Antes de mandar la transcripción, la valida con las mismas reglas que la API, entre 50 y 200,000 caracteres, y explica los errores con el mensaje que da la API.
 
-Por seguridad, `.streamlit/config.toml` hace que la interfaz solo responda en tu propio equipo (`localhost`), para que nadie de tu red pueda usarla con tu clave, y apaga las estadísticas de uso de Streamlit.
+Por seguridad, `.streamlit/config.toml` hace que la interfaz solo responda en tu propio equipo (`localhost`), para que nadie de tu red pueda usarla para estimar con tu clave, y apaga las estadísticas de uso de Streamlit.
 
 ### La API
 
@@ -154,6 +163,18 @@ curl -s http://localhost:8000/api/v1/estimates/<estimation_id>
 
 Si una estimación falla, por ejemplo porque el proveedor no respondió, queda guardada como `fallida`, y se reintenta desde donde falló con `POST /api/v1/estimates/<estimation_id>/retry`. Con `DELETE /api/v1/estimates/<estimation_id>` se borra, con su transcripción.
 
+Los dos pasos tienen también una versión en streaming, que es la que usa la interfaz: `POST /api/v1/estimate/questions/stream` y `POST /api/v1/estimate/stream`. Reciben el mismo cuerpo y responden con Server-Sent Events: el avance mientras el modelo escribe y, al final, el mismo resultado. Con `-N`, curl los muestra a medida que llegan:
+
+```bash
+python3 -c 'import json; print(json.dumps({"transcription": open("transcripciones/onboarding_seguridad_canteras.txt", encoding="utf-8").read()}))' | curl -sN -X POST http://localhost:8000/api/v1/estimate/questions/stream -H "Content-Type: application/json" --data-binary @-
+```
+
+Y el contexto CAG que recibe el modelo, de solo lectura:
+
+```bash
+curl -s http://localhost:8000/api/v1/context
+```
+
 Para guardar los dos documentos en archivos:
 
 ```bash
@@ -174,6 +195,9 @@ Los endpoints:
 | `GET /api/v1/estimates/{estimation_id}` | Una estimación completa: la transcripción, las preguntas, las respuestas y el resultado |
 | `POST /api/v1/estimates/{estimation_id}/retry` | Reintenta una estimación que falló, con las mismas respuestas |
 | `DELETE /api/v1/estimates/{estimation_id}` | Borra una estimación, con su transcripción |
+| `POST /api/v1/estimate/questions/stream` | Lo mismo que las preguntas, con el avance en Server-Sent Events |
+| `POST /api/v1/estimate/stream` | Lo mismo que la estimación, con el avance en Server-Sent Events |
+| `GET /api/v1/context` | Los system prompts y las estimaciones de referencia que recibe el modelo, de solo lectura |
 
 `POST /api/v1/estimate/questions` recibe:
 
@@ -183,7 +207,7 @@ Los endpoints:
 | `scope_changes` | Los cambios o aclaraciones de alcance que decide la consultora, hasta 20,000 caracteres. Es opcional y manda sobre la transcripción |
 | `name` | Un nombre para reconocer la estimación en el historial, hasta 200 caracteres. Es opcional |
 
-Y devuelve `estimation_id` y `questions`, con `id`, `kind` (`reunion` si la dejó abierta la reunión, `dato` si es un dato que falta), `question`, `options` y `not_estimated_until_answered`, además del modelo, los tokens, el costo y el tiempo de esa llamada.
+Y devuelve `estimation_id` y `questions`, con `id`, `kind` (`reunion` si la dejó abierta la reunión, `dato` si es un dato que falta), `question`, `options` y `not_estimated_until_answered`, además del modelo, los tokens, el costo y el tiempo de esa llamada, y su detalle en `calls`.
 
 `POST /api/v1/estimate` recibe:
 
@@ -204,6 +228,7 @@ Y devuelve `estimation_id` y `questions`, con `id`, `kind` (`reunion` si la dej�
 | `usage` | Los tokens de todas las llamadas: de entrada, los que se escribieron y se leyeron de la caché del prompt del proveedor, y de salida. Con la caché de respuestas encendida, también cuántas llamadas salieron de ella (`cached_responses`), que no suman tokens ni costo |
 | `estimated_cost_usd` | El costo estimado de todas las llamadas al modelo |
 | `latency_ms`, `created_at` | Cuánto tardaron las llamadas y cuándo se hizo la estimación |
+| `calls` | Cada llamada al modelo, en orden, con las de las preguntas: quién respondió, los tokens, el tiempo, el costo, si se reintentó, si respondió el respaldo y si salió de la caché de respuestas |
 
 Cada estimación del historial tiene un estado: `revisada` (tiene las preguntas y falta estimar), `estimando`, `completa` o `fallida`, con el error. También dice cuánto costó, contando los intentos que fallaron, y cuándo se borra (`expires_at`).
 
@@ -222,6 +247,17 @@ Si algo falla, responde con uno de estos códigos:
 
 Antes de responder con un error, el estimador intenta con el respaldo, como explica "El respaldo de otro proveedor", en las decisiones de diseño.
 
+En los endpoints en streaming, la respuesta ya salió con 200 cuando empieza el stream. Por eso el 422 de un cuerpo inválido y, en la estimación, el 404 y el 409 se responden antes de abrirlo, como código HTTP. Lo que falla después llega como un evento `error`, con el código y el mensaje que tendría la versión normal. Los eventos son:
+
+| Evento | Cuándo |
+|---|---|
+| `step_started` | Empieza un paso: el inventario, las horas que faltan, las horas, el plan o el precio |
+| `step_done` | Termina un paso, con una frase que lo resume |
+| `requirements` | El modelo escribió más requisitos del inventario. Trae todos los escritos hasta ahora, con su estado |
+| `proposal` | El modelo escribió más del resumen o de la propuesta de valor. Trae todo lo escrito hasta ahora |
+| `result` | El último evento si todo salió bien: lo mismo que devuelve la versión normal |
+| `error` | El último evento si algo falló, con `status_code` y `detail` |
+
 ## Cómo está organizado el código
 
 ```
@@ -231,7 +267,7 @@ estimador-cag/
 │   ├── config.py                  # las variables de entorno, con Pydantic BaseSettings
 │   ├── logging_config.py          # los logs en JSON, una línea por evento, sin el texto de las transcripciones
 │   ├── routers/
-│   │   └── estimations.py         # los endpoints de las preguntas, la estimación y el historial, y sus códigos de error
+│   │   └── estimations.py         # los endpoints de las preguntas, la estimación, el historial, el streaming y el contexto, y sus códigos de error
 │   ├── adapters/
 │   │   ├── pydantic_ai_llm.py     # el único que habla con los proveedores: PydanticAI, Claude y el respaldo de Gemini
 │   │   ├── postgres_repository.py # el repositorio en PostgreSQL: la tabla estimation_runs y el bloqueo
@@ -243,6 +279,8 @@ estimador-cag/
 │   │   ├── inventory.py           # el inventario de alcance: requisitos, componentes y tamaños
 │   │   ├── plan.py                # el plan de la segunda llamada: etapas y partidas, sin horas
 │   │   ├── draft.py               # el borrador de la estimación, con sus tareas y horas
+│   │   ├── stream.py              # los eventos de los endpoints en streaming
+│   │   ├── context.py             # la respuesta de /api/v1/context
 │   │   └── health.py              # la respuesta de /health
 │   ├── services/
 │   │   ├── estimation_runs.py     # el historial: guarda cada estimación, la bloquea mientras se estima y la reintenta
@@ -286,7 +324,8 @@ estimador-cag/
 ├── docker-compose.yml             # PostgreSQL, solo en 127.0.0.1
 ├── transcripciones/               # las transcripciones de prueba
 ├── ejemplos-de-salida/            # la respuesta, el informe interno y la propuesta de una llamada real
-├── streamlit_app.py               # la interfaz guiada: las preguntas y la estimación
+├── streamlit_app.py               # la interfaz guiada, un cliente de la API: las preguntas, la estimación y el historial
+├── api_client.py                  # el cliente HTTP de la interfaz: lo único que sabe del servidor
 ├── .streamlit/config.toml         # la interfaz solo responde en localhost y sin estadísticas de uso
 ├── .env.example
 └── pyproject.toml / uv.lock
@@ -458,9 +497,12 @@ Los tests no usan la clave real ni llaman a la API de ningún proveedor: fijan u
 - la comparación con QSM y que las estimaciones de referencia salgan del catálogo sin que Python tenga que alargarlas;
 - los evaluadores de consistencia, con un modelo simulado;
 - el streaming: que el JSON del modelo se pueda leer cortado en cualquier punto, incluso en mitad de una tilde, que los avisos de cada paso lleguen en orden y que el texto vuelva a empezar si la llamada se repite;
-- la interfaz, con `AppTest` de Streamlit y servicios simulados: el formulario de preguntas con sus opciones, las respuestas que llegan al estimador, estimar sin responder, el avance mientras el modelo escribe, el panel lateral con los prompts exactos que usa el servicio y las métricas de cada llamada, los dos informes, el historial después de varias estimaciones, que un texto corto no llegue al modelo, el mensaje cuando la transcripción no es un proyecto y que sin clave no se abra la interfaz.
+- los endpoints en streaming: el orden de los eventos, que el resultado sea el mismo que queda guardado, que el 422, el 404 y el 409 lleguen como código HTTP antes de abrir el stream, que cada fallo después llegue como evento con el código de la versión normal, y que de un error inesperado no salga su mensaje;
+- el cliente HTTP de la interfaz, con un servidor simulado: el formato SSE, los errores antes y durante el stream, un stream que se corta y una API que no responde;
+- la interfaz, con `AppTest` de Streamlit, hablando con la API de verdad en el mismo proceso y con los servicios simulados: el formulario de preguntas con sus opciones, las respuestas que llegan al estimador, estimar sin responder, el avance mientras el modelo escribe, el panel lateral con los prompts exactos que usa el servicio y las métricas de cada llamada, los dos informes, el historial guardado que abre cualquier estimación, también desde otra sesión, el reintento de una que falló, que un texto corto no llegue a la API, el mensaje cuando la transcripción no es un proyecto y que sin la API no siga;
+- que la interfaz y su cliente solo importen los esquemas de la API, ningún servicio.
 
-El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en cada push a `mis-entregables` o a una rama `entregable-session-*`. Levanta un PostgreSQL de un solo uso, instala las dependencias exactas de `uv.lock`, pasa todos los tests, también los de integración, y arranca el servidor de verdad con la base de datos y la caché de respuestas encendida para comprobar `/health`, `/docs` y el historial.
+El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en cada push a `mis-entregables` o a una rama `entregable-session-*`. Levanta un PostgreSQL de un solo uso, instala las dependencias exactas de `uv.lock`, pasa todos los tests, también los de integración, y arranca el servidor de verdad con la base de datos y la caché de respuestas encendida para comprobar `/health`, `/docs`, el historial, el contexto y que el stream valide el cuerpo antes de abrirse.
 
 ## Decisiones de diseño
 
@@ -482,8 +524,9 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 
   Gemini puede escribir hasta 64,000 tokens de salida, el doble que Claude, porque razona más: en el evaluador, una de diez estimaciones de Hydrogen se cortó en 32,000. Cada llamada registra quién respondió y por qué, y si respondió el respaldo, el informe interno lo avisa. El costo usa la tabla de precios propia, que incluye lo que se descartó, porque el proveedor también lo cobra.
 - **La interfaz pregunta en lugar de conversar.** En la clase de la sesión 3, el docente pidió que la herramienta guíe al usuario: con un chat, el usuario tiene que saber cómo hablarle al modelo, y esa responsabilidad no es suya. Por eso la interfaz dejó de ser un chat. Pregunta lo que falta con opciones, y Python convierte las respuestas en cambios de alcance, así que la consultora nunca redacta instrucciones para el modelo. Hay una sola ronda de preguntas, para que no se vuelva un ida y vuelta.
-- **La interfaz importa el servicio en vez de llamar a la API.** Basta un `streamlit run`, y el system prompt es el mismo de la API por construcción. Es también lo que pedía el ejercicio de la sesión 3: conectar Streamlit sin wrapper, para ver el acoplamiento antes de resolverlo en clase. Como el servicio es asíncrono y Streamlit no, cada estimación corre con `asyncio.run`. La interfaz no tiene lógica de negocio, así que cambiarla por otra solo tocaría `streamlit_app.py`.
-- **En el streaming se ve lo que escribe el modelo, pero legible.** El ejercicio pide ver la estimación "escribiéndose" token a token, y el modelo no escribe el informe: devuelve JSON y el informe lo arma Python al final. Mostrar ese JSON sería ilegible, y una tercera llamada para redactar un resumen costaría más tiempo y podría cambiar cifras. Por eso `app/services/progress.py` lee el JSON mientras llega, aunque esté incompleto, y la interfaz muestra los requisitos y la propuesta de valor a medida que el modelo los escribe. Es el texto real del modelo, sin llamadas extra, y deja ver desde el principio cómo leyó el alcance. Los mismos avisos servirán para el endpoint con streaming de la clase. La API y el evaluador no los piden, y su estimación es la misma.
+- **La interfaz es un cliente de la API.** En la sesión 3 importaba el servicio, como pedía el ejercicio, para ver el acoplamiento antes de resolverlo en clase. Ahora pide todo por HTTP con `api_client.py`, y de la aplicación solo importa los esquemas de la API, que son el contrato; un test lo comprueba. Así, la API key, el modelo, la base de datos y los cálculos viven solo en el servidor, lo que estima la interfaz queda en el historial y pasa por la caché, y cambiar la interfaz por otra no toca el servidor. Cuesta arrancar dos procesos en lugar de uno.
+- **La API tiene una versión en streaming de cada paso, con Server-Sent Events.** Es un endpoint aparte, con el mismo cuerpo, como en el servicio de la clase. SSE alcanza, porque el servidor solo le habla al cliente, y su campo `event` distingue el avance, el resultado y el error sin inventar un formato. Va por `POST`, porque la transcripción trae datos de empleados y no puede ir en la URL; por eso un navegador lo leería con `fetch` y no con `EventSource`, que solo hace `GET`. Lo que se puede comprobar antes de abrir el stream responde con su código HTTP, y lo que falla después llega como evento `error` con el código que tendría la versión normal. La estimación corre en una tarea aparte: si el cliente se va a la mitad, termina igual y queda en el historial, porque ya se está pagando. Y FastAPI manda un `: ping` cada 15 segundos sin eventos, así que los silencios mientras el modelo piensa no dejan la conexión muda.
+- **En el streaming se ve lo que escribe el modelo, pero legible.** El ejercicio pide ver la estimación "escribiéndose" token a token, y el modelo no escribe el informe: devuelve JSON y el informe lo arma Python al final. Mostrar ese JSON sería ilegible, y una tercera llamada para redactar un resumen costaría más tiempo y podría cambiar cifras. Por eso `app/services/progress.py` lee el JSON mientras llega, aunque esté incompleto, y la interfaz muestra los requisitos y la propuesta de valor a medida que el modelo los escribe. Es el texto real del modelo, sin llamadas extra, y deja ver desde el principio cómo leyó el alcance. Los endpoints en streaming mandan esos mismos avisos como eventos. Los endpoints normales y el evaluador no los piden, y su estimación es la misma.
 - **Tres minutos sin datos y la llamada se da por colgada.** El SDK de Anthropic espera 600 segundos sin recibir datos, y en una tanda del evaluador cuatro de diez llamadas tardaron 10 minutos en fallar (`evals/resultados/2026-11-25_131801_estimacion-con-plazo`). Tampoco puede ser un tiempo corto, porque mientras el modelo piensa la API no manda nada: en una estimación medida, ese silencio duró 23 y 25 segundos. Con 180 segundos (`LLM_TIMEOUT_SECONDS`), una llamada colgada falla a los 3 minutos y cabe incluso una respuesta que use pensando los 32,000 tokens de `max_tokens`. Si la respuesta deja de llegar, el adaptador la repite una vez y después pasa al respaldo. Si no hay respaldo, o también se cuelga, la API responde 504. Cada llamada registra cuántas veces se repitió (`retries`).
 - **La configuración se carga tarde.** Importar la app no necesita la clave, pero el servidor no arranca sin ella.
 - **Los logs, en JSON y sin las transcripciones.** Cada evento es una línea JSON (`app/logging_config.py`), así que se pueden filtrar las líneas de una estimación o sumar sus costos sin leer texto libre. Cada llamada al modelo deja un evento al empezar, uno por cada intento que falla y uno al terminar o al fallar del todo, con el proveedor y el modelo que respondieron, los tokens, el costo, el tiempo, el motivo de fin, el motivo del respaldo y la versión y la huella del system prompt. Por ejemplo:
@@ -520,6 +563,6 @@ El workflow `.github/workflows/estimador-cag.yml` los corre en GitHub Actions en
 - **Una persona tiene que revisar la propuesta antes de enviarla**, porque el modelo puede leer mal un dato de la transcripción.
 - **La tabla se crea, pero no se migra.** Al arrancar, el servidor crea la tabla si no existe. Si un día cambia su forma, hará falta Alembic para migrarla; el lugar está marcado en `app/adapters/postgres_repository.py`.
 - **La API no pide usuario ni contraseña.** Cualquiera que llegue al servidor puede leer el historial, con las transcripciones. Por eso, por ahora, la API y PostgreSQL deben correr solo en el equipo de quien estima.
-- **La interfaz todavía no guarda.** Streamlit llama directamente al servicio, sin pasar por la API, así que sus estimaciones no entran en el historial ni usan la caché de respuestas. Pasará a llamar a la API en el bloque 5.
+- **Si el cliente se va justo después de tomar la estimación, queda «en curso».** El stream de la estimación la toma antes de abrirse, para responder 404 o 409 con su código. Si el cliente se desconecta en ese instante, antes de que empiece el stream, nadie la estima, y queda bloqueada hasta que pasan los 30 minutos del bloqueo. Una vez abierto el stream, en cambio, la estimación termina aunque el cliente se vaya.
 - **Con la caché encendida, no hay forma de pedir una estimación nueva desde la API.** La misma reunión con las mismas respuestas da la estimación guardada hasta que vence. Para pedir otra hay que apagar `RESPONSE_CACHE` o esperar las horas de `RESPONSE_CACHE_TTL_HOURS`.
 - **La caché solo reconoce el texto idéntico.** Un espacio de más o un saludo distinto en la transcripción ya es otra clave. Una caché por significado sería arriesgada aquí: dos reuniones del mismo proyecto, una con un requisito cambiado, se parecen lo suficiente como para devolver la estimación de la otra.

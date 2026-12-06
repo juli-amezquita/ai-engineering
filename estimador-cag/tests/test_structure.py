@@ -38,6 +38,10 @@ REQUIRED = [
     "app/services/response_cache.py",
     "app/adapters/postgres_response_cache.py",
     "app/adapters/memory_response_cache.py",
+    "app/schemas/stream.py",
+    "app/schemas/context.py",
+    "api_client.py",
+    "streamlit_app.py",
     "docker-compose.yml",
     "docker/postgres-init/01-test-database.sql",
     "app/services/prompt_builder.py",
@@ -51,6 +55,7 @@ ENV_VARIABLES = [
     "LLM_MODEL", "LLM_FALLBACK_MODEL", "LLM_TIMEOUT_SECONDS", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
     "USE_VERTEX_AI", "GCP_PROJECT_ID", "GCP_LOCATION", "APP_ENV", "LOG_LEVEL",
     "DATABASE_URL", "RETENTION_DAYS", "TEST_DATABASE_URL", "RESPONSE_CACHE", "RESPONSE_CACHE_TTL_HOURS",
+    "ESTIMATOR_API_URL",
 ]
 
 
@@ -87,18 +92,35 @@ def test_no_api_key_in_the_code():
 
 
 ADAPTER = ROOT / "app" / "adapters" / "pydantic_ai_llm.py"
+CLIENT = ROOT / "api_client.py"
+INTERFACE = ROOT / "streamlit_app.py"
 SDK_IMPORT = re.compile(r"^\s*(import|from)\s+(anthropic|google|pydantic_ai|httpx2)\b", re.MULTILINE)
+LLM_SDK_IMPORT = re.compile(r"^\s*(import|from)\s+(anthropic|google|pydantic_ai)\b", re.MULTILINE)
 
 
 def test_only_the_adapter_imports_the_sdks():
-    """Detrás del puerto: si mañana cambia el proveedor o la librería, solo cambia el adaptador."""
-    files = [*(ROOT / "app").rglob("*.py"), *(ROOT / "evals").rglob("*.py"), ROOT / "streamlit_app.py"]
+    """Detrás del puerto: si mañana cambia el proveedor o la librería, solo cambia el adaptador.
+    El cliente de la interfaz usa httpx2 para hablar con nuestra API, nunca con un proveedor."""
+    files = [*(ROOT / "app").rglob("*.py"), *(ROOT / "evals").rglob("*.py"), INTERFACE]
     offenders = [
         str(path.relative_to(ROOT)) for path in files
         if path != ADAPTER and SDK_IMPORT.search(path.read_text(encoding="utf-8"))
     ]
     assert offenders == []
     assert SDK_IMPORT.search(ADAPTER.read_text(encoding="utf-8"))
+    assert not LLM_SDK_IMPORT.search(CLIENT.read_text(encoding="utf-8"))
+
+
+APP_IMPORT = re.compile(r"^\s*(?:import|from)\s+(app(?:\.\w+)*)", re.MULTILINE)
+
+
+def test_the_interface_only_knows_the_contract_of_the_api():
+    """Streamlit es un cliente de la API: de la aplicación solo importa los esquemas, que son el
+    contrato. Ni servicios, ni adaptadores, ni la configuración con las claves."""
+    for path in (INTERFACE, CLIENT):
+        modules = APP_IMPORT.findall(path.read_text(encoding="utf-8"))
+        assert modules, f"{path.name} debería leer las respuestas con los esquemas"
+        assert all(module.startswith("app.schemas") for module in modules), f"{path.name}: {modules}"
 
 
 POSTGRES_ADAPTERS = [

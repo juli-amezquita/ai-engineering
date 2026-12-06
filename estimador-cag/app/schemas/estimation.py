@@ -18,6 +18,12 @@ como cambios de alcance.
 El mismo `estimation_id` une en los logs todas las llamadas de la estimación y es la clave con la
 que se guarda. El historial (`HistoryResponse`) y cada estimación guardada (`EstimationDetail`) se
 leen con él.
+
+Los dos pasos tienen también una versión en streaming, con el mismo cuerpo y los mismos resultados:
+sus eventos están en app/schemas/stream.py.
+
+Estos esquemas son el contrato con los clientes: la interfaz de Streamlit los importa para leer las
+respuestas, y no importa nada más de la aplicación.
 """
 
 from datetime import datetime
@@ -110,6 +116,29 @@ class TokenUsage(BaseModel):
     )
 
 
+# Las dos opciones que Python suma a cada pregunta. «Otra respuesta» pide escribirla, y «Todavía no
+# se sabe» no es una respuesta: un cliente no la manda.
+OTHER_OPTION = "Otra respuesta"
+UNKNOWN_OPTION = "Todavía no se sabe"
+
+
+class CallOut(BaseModel):
+    """Una llamada al modelo: quién respondió, cuánto tardó y cuánto costó."""
+
+    label: str = Field(description='Qué llamada es: "Inventario", "Inventario con las respuestas", "Horas que faltaban" o "Plan"')
+    model: str = Field(description="El modelo que respondió")
+    provider: str = Field(description="El proveedor que respondió")
+    input_tokens: int = Field(description="Entrada que no salió de la caché del prompt del proveedor")
+    cache_creation_input_tokens: int = Field(description="Entrada escrita en la caché del prompt del proveedor")
+    cache_read_input_tokens: int = Field(description="Entrada leída de la caché del prompt del proveedor")
+    output_tokens: int = Field(description="Salida, con los tokens de thinking")
+    latency_ms: int
+    retries: int = Field(description="Veces que se repitió en el mismo proveedor")
+    fallback_reason: str | None = Field(description="Por qué respondió el respaldo, si respondió")
+    from_cache: bool = Field(description="Si salió de la caché de respuestas, sin llamar al modelo")
+    estimated_cost_usd: float | None = Field(description="Su costo, con lo que se descartó; null si no se conoce el precio")
+
+
 class ScopeQuestionOut(BaseModel):
     """Lo que hay que preguntarle a la consultora antes de estimar."""
 
@@ -121,7 +150,9 @@ class ScopeQuestionOut(BaseModel):
         )
     )
     question: str
-    options: list[str] = Field(description='Las opciones, más "Otra respuesta" y "Todavía no se sabe"')
+    options: list[str] = Field(
+        description=f'Las opciones, más "{OTHER_OPTION}", que pide escribir la respuesta, y "{UNKNOWN_OPTION}", que no se manda'
+    )
     not_estimated_until_answered: list[str] = Field(
         description="Los requisitos que no se estiman mientras no se responda"
     )
@@ -138,6 +169,7 @@ class QuestionsResponse(BaseModel):
         description="Costo estimado de las llamadas al modelo; null si no se conoce su precio"
     )
     latency_ms: int = Field(description="Duración de las llamadas al modelo")
+    calls: list[CallOut] = Field(default_factory=list, description="Cada llamada al modelo, en orden")
 
 
 class EstimateSummary(BaseModel):
@@ -197,6 +229,10 @@ class EstimateResponse(BaseModel):
     )
     latency_ms: int = Field(description="Duración de las llamadas al modelo, una detrás de otra")
     created_at: datetime
+    calls: list[CallOut] = Field(
+        default_factory=list,
+        description="Cada llamada al modelo, en orden, con las de las preguntas. Vacía en las guardadas por versiones anteriores de la API",
+    )
 
 
 class EstimationFailure(BaseModel):

@@ -6,8 +6,8 @@ llevar el mismo identificador.
 
 Decisiones:
 - El identificador se crea en el servicio de estimación y no en un middleware de FastAPI (duda 6
-  de la S3): así lo comparten el endpoint y Streamlit, que no pasa por HTTP. Es también la clave
-  con la que se guarda la estimación en la base de datos (app/services/estimation_runs.py).
+  de la S3): así lo comparten los endpoints y el evaluador, que no pasa por HTTP. Es también la
+  clave con la que se guarda la estimación en la base de datos (app/services/estimation_runs.py).
 - Viaja en una `ContextVar`, una variable que vale solo para la tarea en curso: se fija una vez al
   empezar la estimación y cada log que se escribe dentro la lleva, sin pasarla de función en
   función. Con asyncio, cada tarea copia el contexto de la que la creó, así que dos estimaciones en

@@ -9,6 +9,10 @@
 - `GET /api/v1/estimates` es el historial, y `GET /api/v1/estimates/{id}` una estimación completa.
 - `POST /api/v1/estimates/{id}/retry` reintenta una que falló, desde donde falló.
 - `DELETE /api/v1/estimates/{id}` la borra, con su transcripción.
+- `POST /api/v1/estimate/questions/stream` y `POST /api/v1/estimate/stream` hacen lo mismo que sus
+  versiones normales, pero responden con Server-Sent Events: el avance mientras el modelo escribe
+  y, al final, el mismo resultado (app/schemas/stream.py). Es lo que usa la interfaz.
+- `GET /api/v1/context` devuelve el contexto CAG que recibe el modelo, de solo lectura.
 
 El router solo hace de capa HTTP: valida el request, llama al historial
 (app/services/estimation_runs.py) y traduce cada fallo a un código HTTP. El prefijo /api/v1 lo pone
@@ -32,16 +36,29 @@ repositorio es el que abrió main.py al arrancar.
 
 Los errores son los del puerto del LLM (app/services/llm_port.py), no los de un SDK: el router no
 sabe qué proveedor respondió.
+
+En streaming, la respuesta ya salió con 200 cuando empieza el stream, y ese código no se puede
+cambiar. Por eso lo que se puede comprobar antes se comprueba antes de abrirlo: el cuerpo (422) y,
+en la estimación, que exista y se pueda tomar (404 y 409). Lo que falla después llega como un
+evento `error` con el código que tendría la versión normal. La estimación corre en una tarea
+aparte: si el cliente se va a la mitad, termina igual y queda guardada en el historial, porque las
+llamadas al modelo ya se están pagando. FastAPI manda un comentario `: ping` cada 15 segundos sin
+eventos, así que los silencios mientras el modelo piensa no dejan la conexión muda.
 """
 
+import asyncio
 import logging
-from collections.abc import Awaitable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, TypeVar
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from pydantic import BaseModel
 
 from app.config import get_settings
+from app.logging_config import log_event
+from app.schemas.context import ContextResponse
 from app.schemas.estimation import (
     ErrorResponse,
     EstimateRequest,
@@ -51,6 +68,8 @@ from app.schemas.estimation import (
     QuestionsRequest,
     QuestionsResponse,
 )
+from app.schemas.stream import StreamErrorEvent
+from app.services.documents import UNEXPECTED_ERROR
 from app.services.estimation_runs import (
     EstimationConflictError,
     EstimationNotFoundError,
@@ -67,6 +86,9 @@ from app.services.llm_service import (
     ProviderUnavailableError,
 )
 from app.services.planning import InvalidDraftError, NotASoftwareProjectError
+from app.services.progress import EventCallback, ProgressEvent
+from app.services.repository_port import EstimationRecord
+from app.services.responses import context_response, progress_event
 from app.services.scope_questions import ScopeAnswer
 
 logger = logging.getLogger(__name__)
@@ -205,29 +227,142 @@ async def _run(call: Awaitable[T]) -> T:
     """Espera al servicio y traduce cada fallo a un código HTTP."""
     try:
         return await call
-    except EstimationNotFoundError as error:
-        raise _error(status.HTTP_404_NOT_FOUND, str(error)) from error
-    except EstimationConflictError as error:
-        raise _error(status.HTTP_409_CONFLICT, str(error)) from error
-    except NotASoftwareProjectError as error:
+    except Exception as error:
+        http_error = _http_error(error)
+        if http_error is None:
+            raise
+        raise http_error from error
+
+
+def _http_error(error: Exception) -> HTTPException | None:
+    """El código HTTP y el mensaje de un fallo del servicio; None si es inesperado."""
+    if isinstance(error, EstimationNotFoundError):
+        return _error(status.HTTP_404_NOT_FOUND, str(error))
+    if isinstance(error, EstimationConflictError):
+        return _error(status.HTTP_409_CONFLICT, str(error))
+    if isinstance(error, NotASoftwareProjectError):
         detail = f"La transcripción no describe un proyecto de software: {error}"
-        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, detail) from error
-    except (EstimationError, InvalidDraftError) as error:
+        return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, detail)
+    if isinstance(error, (EstimationError, InvalidDraftError)):
         logger.warning("Respuesta del modelo inservible: %s", error)
-        raise _error(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    except ProviderAuthError as error:
+        return _error(status.HTTP_502_BAD_GATEWAY, str(error))
+    if isinstance(error, ProviderAuthError):
         logger.error("El proveedor %s rechazó la API key (%s)", error.provider, error.status_code)
         detail = "Error de configuración del servidor con el proveedor del LLM"
-        raise _error(status.HTTP_500_INTERNAL_SERVER_ERROR, detail) from error
-    except ProviderUnavailableError as error:
+        return _error(status.HTTP_500_INTERNAL_SERVER_ERROR, detail)
+    if isinstance(error, ProviderUnavailableError):
         logger.warning("Proveedor no disponible: %s", error)
         detail = "El proveedor del LLM no está disponible. Inténtalo de nuevo en unos minutos"
-        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, detail) from error
-    except ProviderTimeoutError as error:
+        return _error(status.HTTP_503_SERVICE_UNAVAILABLE, detail)
+    if isinstance(error, ProviderTimeoutError):
         detail = "El proveedor del LLM tardó demasiado en responder"
-        raise _error(status.HTTP_504_GATEWAY_TIMEOUT, detail) from error
-    except ProviderRequestError as error:
+        return _error(status.HTTP_504_GATEWAY_TIMEOUT, detail)
+    if isinstance(error, ProviderRequestError):
         logger.error("El proveedor %s rechazó la petición (%s)", error.provider, error.status_code)
         code = f" ({error.status_code})" if error.status_code else ""
         detail = f"El proveedor del LLM rechazó la petición{code}"
-        raise _error(status.HTTP_502_BAD_GATEWAY, detail) from error
+        return _error(status.HTTP_502_BAD_GATEWAY, detail)
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Streaming
+# ---------------------------------------------------------------------------
+
+# Las estimaciones que corren detrás de un stream. Guardarlas evita que Python las recoja si el
+# cliente se va antes de que terminen.
+_running: set[asyncio.Task] = set()
+
+
+async def _stream(work: Callable[[EventCallback], Awaitable[BaseModel]]) -> AsyncIterator[ServerSentEvent]:
+    """Corre `work` en una tarea aparte y manda su avance, y después su resultado o su error."""
+    queue: asyncio.Queue[ServerSentEvent | None] = asyncio.Queue()
+
+    def on_event(event: ProgressEvent) -> None:
+        name, data = progress_event(event)
+        queue.put_nowait(ServerSentEvent(event=name, data=data))
+
+    async def run() -> None:
+        try:
+            result = await work(on_event)
+        except Exception as error:  # noqa: BLE001 - todo fallo llega al cliente como evento
+            queue.put_nowait(_error_event(error))
+        else:
+            queue.put_nowait(ServerSentEvent(event="result", data=result))
+        finally:
+            queue.put_nowait(None)
+
+    task = asyncio.create_task(run())
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+    while (event := await queue.get()) is not None:
+        yield event
+
+
+def _error_event(error: Exception) -> ServerSentEvent:
+    http_error = _http_error(error)
+    if http_error is None:  # de lo inesperado, solo el tipo: su mensaje podría citar la reunión
+        log_event(logger, "api.stream.failed", logging.ERROR, error=type(error).__name__)
+        data = StreamErrorEvent(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=UNEXPECTED_ERROR)
+    else:
+        data = StreamErrorEvent(status_code=http_error.status_code, detail=http_error.detail)
+    return ServerSentEvent(event="error", data=data)
+
+
+STREAM_DESCRIPTION = (
+    " Responde con Server-Sent Events: `step_started`, `step_done`, `requirements` y `proposal` "
+    "mientras el modelo escribe, y al final `result`, con lo mismo que la versión normal, o `error`, "
+    "con el código que tendría la versión normal (ver app/schemas/stream.py)."
+)
+
+
+@router.post(
+    "/estimate/questions/stream",
+    response_class=EventSourceResponse,
+    summary="Las preguntas antes de estimar, con el avance en streaming",
+    description="Lo mismo que POST /api/v1/estimate/questions." + STREAM_DESCRIPTION,
+    responses={422: RESPONSES[422]},
+)
+async def stream_questions(request: QuestionsRequest, runs: Runs) -> AsyncIterator[ServerSentEvent]:
+    async def work(on_event: EventCallback) -> QuestionsResponse:
+        return await runs.ask(request.transcription, request.scope_changes, request.name, on_event)
+
+    async for event in _stream(work):
+        yield event
+
+
+async def claimed(request: EstimateRequest, runs: Runs) -> EstimationRecord:
+    """Toma la estimación antes de abrir el stream, para responder 404 o 409 como código HTTP."""
+    answers = [ScopeAnswer(answer.question, answer.answer) for answer in request.answers]
+    return await _run(runs.claim(str(request.estimation_id), answers))
+
+
+@router.post(
+    "/estimate/stream",
+    response_class=EventSourceResponse,
+    summary="Estima un proyecto ya revisado, con el avance en streaming",
+    description="Lo mismo que POST /api/v1/estimate." + STREAM_DESCRIPTION,
+    responses={422: RESPONSES[422], **NOT_FOUND, **CONFLICT},
+)
+async def stream_estimate(
+    record: Annotated[EstimationRecord, Depends(claimed)], runs: Runs
+) -> AsyncIterator[ServerSentEvent]:
+    async def work(on_event: EventCallback) -> EstimateResponse:
+        return await runs.run(record, on_event)
+
+    async for event in _stream(work):
+        yield event
+
+
+@router.get(
+    "/context",
+    response_model=ContextResponse,
+    tags=["Contexto"],
+    summary="El contexto CAG que recibe el modelo",
+    description=(
+        "Los tres system prompts tal como se envían, con su versión y su huella, y las tres "
+        "estimaciones de referencia tal como entran al del plan. De solo lectura y sin dinero."
+    ),
+)
+async def get_context() -> ContextResponse:
+    return context_response()

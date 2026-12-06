@@ -1,6 +1,6 @@
 """Orquestación de una estimación: modelo → planificación → precio → informes.
 
-Lo llaman el historial (app/services/estimation_runs.py), que usa el router, y la interfaz. Cada
+Lo llama el historial (app/services/estimation_runs.py), que usa el router, y el evaluador. Cada
 capa hace una sola cosa:
 - plan_service: el modelo hace el inventario de alcance, Python calcula las horas con el catálogo
   y el modelo organiza las etapas y redacta la propuesta; el resultado es un borrador en JSON;
@@ -11,8 +11,8 @@ capa hace una sola cosa:
 La estimación en una sola llamada (llm_service.generate_draft) se mantiene como línea base del
 evaluador de consistencia: el resto del recorrido es el mismo.
 
-La interfaz pasa `on_event` para mostrar el avance mientras el modelo escribe
-(app/services/progress.py). El endpoint no lo pasa, y la estimación es la misma.
+Los endpoints en streaming pasan `on_event` para mandar el avance mientras el modelo escribe
+(app/services/progress.py). Los normales no lo pasan, y la estimación es la misma.
 
 Antes de estimar, `review_scope` hace solo el inventario y arma las preguntas para la consultora
 (app/services/scope_questions.py). Después, `estimate` recibe esa revisión y las respuestas. Si no

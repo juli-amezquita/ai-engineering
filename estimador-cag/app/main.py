@@ -60,10 +60,17 @@ márgenes, y escribe dos informes.
 
 - `estimation`: el informe interno de la consultora, con costos y márgenes. Es confidencial.
 - `client_proposal`: la propuesta de valor y de negocio para el cliente.
+
+**En streaming**
+
+`POST /api/v1/estimate/questions/stream` y `POST /api/v1/estimate/stream` reciben lo mismo que \
+sus versiones normales y responden con Server-Sent Events: el avance mientras el modelo escribe y, \
+al final, el mismo resultado. Es lo que usa la interfaz de Streamlit.
 """
 
 TAGS = [
     {"name": "Estimaciones", "description": "Estimación, valoración y presupuesto de un proyecto"},
+    {"name": "Contexto", "description": "Lo que recibe el modelo en cada estimación"},
     {"name": "Salud", "description": "Estado del servicio"},
 ]
 

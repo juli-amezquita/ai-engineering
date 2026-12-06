@@ -32,8 +32,8 @@ Decisiones (bloque 4 del plan, dudas 2 y 3 de la S3):
 - Un acierto devuelve la respuesta con un registro sin tokens y sin costo, marcado `from_cache`.
   El log `llm.cache.hit` dice cuánto costó la respuesta original, que es lo que se ahorró.
 
-La enciende el arranque de la API (app/main.py) con `use_response_cache`. Streamlit y el
-evaluador no pasan por ese arranque, así que no la usan; Streamlit la usará cuando llame a la API.
+La enciende el arranque de la API (app/main.py) con `use_response_cache`. El evaluador no pasa
+por ese arranque, así que nunca la usa. Streamlit la usa porque llama a la API.
 """
 
 import hashlib

@@ -6,8 +6,7 @@ respondió ni qué librería hizo la llamada: eso vive en el adaptador
 (app/adapters/pydantic_ai_llm.py), el único módulo que importa PydanticAI y los SDK de Anthropic y
 de Google. Así se puede cambiar de proveedor, o de librería, sin tocar los servicios.
 
-Los errores también son nuestros, para que el router y la interfaz los traduzcan sin conocer al
-proveedor:
+Los errores también son nuestros, para que el router los traduzca sin conocer al proveedor:
 
 | Error | Qué pasó | Código HTTP |
 |---|---|---|

@@ -3,7 +3,7 @@
 Los servicios piden la respuesta con `call_structured`, que la delega en el puerto del LLM
 (app/services/llm_port.py). El adaptador que lo implementa (app/adapters/pydantic_ai_llm.py) se
 crea aquí una sola vez, con la configuración: Claude responde primero y Gemini es el respaldo.
-Este módulo no importa ningún SDK, así que el router, la interfaz y los tests pueden importarlo sin
+Este módulo no importa ningún SDK, así que el router, el evaluador y los tests pueden importarlo sin
 una API key.
 
 La llamada es single-turn, el modo transaccional del ejercicio:
@@ -19,7 +19,7 @@ Si la caché de respuestas está encendida (app/services/response_cache.py), `ca
 pone delante del adaptador: una llamada que ya se hizo se responde sin llamar al modelo.
 
 Los errores, los precios y el registro de cada llamada se definen en el puerto y se exponen aquí
-también, porque el router, la interfaz y el evaluador los importan desde este módulo.
+también, porque el router y el evaluador los importan desde este módulo.
 """
 
 from collections.abc import Sequence

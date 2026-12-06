@@ -299,7 +299,7 @@ def test_a_failed_estimation_takes_its_answers_out_of_the_cache(open_response_ca
 def test_deleting_an_estimation_deletes_its_answers(open_response_cache, fake_anthropic):
     messages = fake_anthropic(inventory_response())
 
-    async def reviewing(transcription, scope_changes=None):
+    async def reviewing(transcription, scope_changes=None, on_event=None):
         await call_structured("revisión", transcription, ScopeInventory, "Inventario")
         return await reviewer(transcription, scope_changes)
 

@@ -59,7 +59,7 @@ def use_reviewer(reviewer):
     app.dependency_overrides[get_reviewer] = lambda: reviewer
 
 
-async def reviewer(transcription, scope_changes=None):
+async def reviewer(transcription, scope_changes=None, on_event=None):
     """Una revisión que no llama al modelo: el inventario de ejemplo, con su pregunta del HRIS."""
     inventory = InventoryResult(SAMPLE, (REVIEW_CALL,), scope_changes)
     return ScopeReview(inventory, tuple(scope_questions(SAMPLE)), scope_changes)
@@ -122,6 +122,7 @@ def test_swagger_and_routes(client):
     assert set(schema["paths"]) == {
         "/api/v1/estimate", "/api/v1/estimate/questions", "/api/v1/estimates",
         "/api/v1/estimates/{estimation_id}", "/api/v1/estimates/{estimation_id}/retry", "/health",
+        "/api/v1/estimate/questions/stream", "/api/v1/estimate/stream", "/api/v1/context",
     }
 
 
@@ -249,7 +250,7 @@ def test_a_response_that_stops_arriving_twice_is_504_and_nothing_is_saved(client
 def test_scope_changes_reach_the_review_and_the_estimate(client, scope_changes, expected):
     received, reviewed = {}, {}
 
-    async def reviewing(transcription, scope_changes=None):
+    async def reviewing(transcription, scope_changes=None, on_event=None):
         reviewed["scope_changes"] = scope_changes
         return await reviewer(transcription, scope_changes)
 
@@ -269,7 +270,7 @@ def test_questions_come_before_the_estimate(client):
     with_missing = SAMPLE.model_copy(update={"missing_data": ["contenidos"]})
     received = {}
 
-    async def reviewing(transcription, scope_changes=None):
+    async def reviewing(transcription, scope_changes=None, on_event=None):
         received["transcription"] = transcription
         return ScopeReview(InventoryResult(with_missing, (REVIEW_CALL,)), tuple(scope_questions(with_missing)))
 
@@ -290,7 +291,7 @@ def test_questions_come_before_the_estimate(client):
 
 
 def test_questions_endpoint_maps_errors(client):
-    async def not_software(transcription, scope_changes=None):
+    async def not_software(transcription, scope_changes=None, on_event=None):
         raise NotASoftwareProjectError("Es una reunión de presupuesto anual.")
 
     use_reviewer(not_software)

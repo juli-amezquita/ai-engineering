@@ -7,8 +7,9 @@ convierte en algo que se puede leer:
 - del inventario de alcance, los requisitos que el modelo lleva escritos, con su estado;
 - del plan, el resumen del proyecto y la propuesta de valor, a medida que se escriben.
 
-Los avisos son datos, no pantalla: la interfaz de chat los dibuja, y el endpoint SSE de la clase
-podrá reenviarlos tal cual. Quien no pasa `on_event` no recibe nada y la estimación es la misma.
+Los avisos son datos, no pantalla: los endpoints en streaming los convierten en eventos
+(app/schemas/stream.py) y la interfaz los dibuja. Quien no pasa `on_event` no recibe nada y la
+estimación es la misma.
 """
 
 import time

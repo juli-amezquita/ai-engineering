@@ -19,11 +19,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.context.checklist import CHECKLIST
+from app.schemas.estimation import OTHER_OPTION, UNKNOWN_OPTION
 from app.schemas.inventory import ScopeInventory
 from app.services.scope_rules import missing_data, pending
 
-OTHER = "Otra respuesta"
-UNKNOWN = "Todavía no se sabe"
+OTHER, UNKNOWN = OTHER_OPTION, UNKNOWN_OPTION  # son parte del contrato de la API
 MEETING, DATA = "reunion", "dato"
 ANSWERS_HEADER = "Respuestas de la consultora antes de estimar:"
 

@@ -5,11 +5,16 @@ llama al modelo y calcula, con el repositorio (app/services/repository_port.py),
 - `ask` hace la revisión del alcance y guarda la estimación como `revisada`, con la transcripción,
   el inventario y las preguntas. Su identificador es el mismo que une sus llamadas en el log.
 - `estimate` toma la estimación con el bloqueo del repositorio, estima con las respuestas y guarda
-  el resultado. Si falla, la deja `fallida`, con el error y lo que alcanzó a hacer.
+  el resultado. Si falla, la deja `fallida`, con el error y lo que alcanzó a hacer. Son dos pasos,
+  `claim` y `run`, que el endpoint en streaming llama por separado: así responde 404 o 409 antes
+  de abrir el stream.
 - `retry` vuelve a estimar una que falló, con las mismas respuestas. No vuelve a leer la reunión:
   usa el inventario guardado y, si las respuestas ya lo habían cambiado, también ese. Si falló el
   plan, solo se repite el plan.
 - `history`, `get` y `delete` leen y borran.
+
+`ask`, `estimate` y `run` aceptan `on_event`, que recibe el avance mientras el modelo escribe
+(app/services/progress.py). Lo usa el endpoint en streaming; la estimación es la misma sin él.
 
 Decisiones:
 - El bloqueo se toma y se guarda antes de llamar al modelo, para que dos clics, o dos pestañas, no
@@ -48,6 +53,7 @@ from app.services.documents import (
 )
 from app.services.estimation_service import EstimationResult, ScopeReview, estimate, review_scope
 from app.services.inventory_service import InventoryResult
+from app.services.progress import EventCallback
 from app.services.repository_port import EstimationRecord, EstimationRepository, Status
 from app.services.response_cache import forget_estimation, purge_expired_responses
 from app.services.responses import detail, estimate_response, overview, questions_response
@@ -93,13 +99,17 @@ class EstimationRuns:
     clock: Callable[[], datetime] = field(default=_now)
 
     async def ask(
-        self, transcription: str, scope_changes: str | None = None, name: str | None = None
+        self,
+        transcription: str,
+        scope_changes: str | None = None,
+        name: str | None = None,
+        on_event: EventCallback | None = None,
     ) -> QuestionsResponse:
         """La revisión del alcance, guardada como una estimación `revisada`."""
         await self.purge()
         with estimation_scope(new_estimation_id()) as estimation_id:
             try:
-                review = await self.reviewer(transcription, scope_changes)
+                review = await self.reviewer(transcription, scope_changes, on_event=on_event)
             except Exception:
                 await forget_estimation(estimation_id, "fallida")
                 raise
@@ -120,16 +130,21 @@ class EstimationRuns:
             log_event(logger, "estimation.saved", status=Status.REVIEWED.value)
             return questions_response(review, estimation_id, name)
 
-    async def estimate(self, estimation_id: str, answers: Sequence[ScopeAnswer] = ()) -> EstimateResponse:
+    async def estimate(
+        self, estimation_id: str, answers: Sequence[ScopeAnswer] = (), on_event: EventCallback | None = None
+    ) -> EstimateResponse:
         """Estima con las respuestas. Sirve para una `revisada` y también para una `fallida`."""
+        return await self.run(await self.claim(estimation_id, answers), on_event)
+
+    async def claim(self, estimation_id: str, answers: Sequence[ScopeAnswer] = ()) -> EstimationRecord:
+        """Toma una estimación `revisada` o `fallida` para estimarla con estas respuestas."""
         documents = [answer_document(answer) for answer in answers]
-        record = await self._claim(estimation_id, (Status.REVIEWED, Status.FAILED), answers=documents)
-        return await self._run(record)
+        return await self._claim(estimation_id, (Status.REVIEWED, Status.FAILED), answers=documents)
 
     async def retry(self, estimation_id: str) -> EstimateResponse:
         """Vuelve a estimar una que falló, con las respuestas que tenía."""
         record = await self._claim(estimation_id, (Status.FAILED,))
-        return await self._run(record)
+        return await self.run(record)
 
     async def history(self, limit: int) -> list[EstimationOverview]:
         await self.purge()
@@ -174,8 +189,8 @@ class EstimationRuns:
             log_event(logger, "estimation.conflict", logging.WARNING, status=current.status.value)
         raise EstimationConflictError(CONFLICTS[current.status].format(id=estimation_id))
 
-    async def _run(self, record: EstimationRecord) -> EstimateResponse:
-        """Estima una estimación ya tomada y guarda lo que pase."""
+    async def run(self, record: EstimationRecord, on_event: EventCallback | None = None) -> EstimateResponse:
+        """Estima una estimación ya tomada con `claim` y guarda lo que pase."""
         saved = inventory_from(record.inventory) if record.inventory is not None else None
         replaced_cost = 0.0  # lo que costó un inventario guardado que se rehízo con otras respuestas
 
@@ -194,6 +209,7 @@ class EstimationRuns:
                     answers=[answer_from(answer) for answer in record.answers],
                     inventory=saved,
                     on_inventory=keep_inventory,
+                    on_event=on_event,
                 )
             except Exception as error:
                 # Lo que cobró el proveedor por respuestas que llegaron y no sirvieron (llm_port.LLMError)
