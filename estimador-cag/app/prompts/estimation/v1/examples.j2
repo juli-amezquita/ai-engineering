@@ -1,0 +1,23 @@
+{% if reference_projects %}
+<reference_projects>
+{% for example in reference_projects %}
+<example index="{{ example.number }}">
+## Resumen de la reunión
+{{ example.meeting_summary }}
+
+## Partidas de trabajo
+{% for item in example.items %}
+{{ item }}
+{% endfor %}
+
+## Respuesta
+```json
+{{ example.plan_json }}
+```
+</example>
+{% if not loop.last %}
+
+{% endif %}
+{% endfor %}
+</reference_projects>
+{% endif %}
