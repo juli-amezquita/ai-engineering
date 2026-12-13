@@ -11,6 +11,7 @@ import pytest
 
 import api_client
 from api_client import ApiError, ApiUnavailableError, EstimatorClient, read_events
+from app.schemas.estimation import DetailLevel, OutputFormat
 
 from .test_api import EXAMPLE_TRANSCRIPTION
 
@@ -93,7 +94,37 @@ def test_the_answers_go_as_question_and_answer():
 
     with pytest.raises(ApiError):
         client_answering(handler).estimate("id", [("¿Piloto?", "En dos canteras")])
-    assert sent == [{"estimation_id": "id", "answers": [{"question": "¿Piloto?", "answer": "En dos canteras"}]}]
+    assert sent == [
+        {
+            "estimation_id": "id",
+            "answers": [{"question": "¿Piloto?", "answer": "En dos canteras"}],
+            "detail_level": "medium",
+            "output_format": "phases_table",
+        }
+    ]
+
+
+def test_estimate_sends_selected_detail_level_and_output_format():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.read()))
+        return httpx2.Response(409, json={"detail": "La estimación está en curso."})
+
+    with pytest.raises(ApiError):
+        client_answering(handler).estimate(
+            "id",
+            detail_level=DetailLevel.DETAILED,
+            output_format=OutputFormat.NARRATIVE,
+        )
+    assert sent == [
+        {
+            "estimation_id": "id",
+            "answers": [],
+            "detail_level": "detailed",
+            "output_format": "narrative",
+        }
+    ]
 
 
 def test_the_api_address_comes_from_the_environment(monkeypatch, tmp_path):

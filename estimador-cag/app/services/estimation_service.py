@@ -34,6 +34,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from app.logging_config import log_event
+from app.schemas.estimation import DEFAULT_PROMPT_VERSION, DetailLevel, OutputFormat
 
 from app.services.catalog_hours import InventoryHours, inventory_hours
 from app.services.formatting import number
@@ -69,6 +70,9 @@ class EstimationResult:
     llm: DraftResult
     hours: InventoryHours | None = None  # de dónde sale cada hora, si hubo inventario
     estimation_id: str = ""  # el que une sus llamadas en el log
+    detail_level: DetailLevel = DetailLevel.MEDIUM
+    output_format: OutputFormat = OutputFormat.PHASES_TABLE
+    prompt_version: str = DEFAULT_PROMPT_VERSION
 
 
 @dataclass(frozen=True)
@@ -102,7 +106,13 @@ async def review_scope(
         return ScopeReview(inventory_result, questions, scope_changes, estimation_id)
 
 
-def estimate_from_draft(llm: DraftResult) -> EstimationResult:
+def estimate_from_draft(
+    llm: DraftResult,
+    *,
+    detail_level: DetailLevel = DetailLevel.MEDIUM,
+    output_format: OutputFormat = OutputFormat.PHASES_TABLE,
+    prompt_version: str = DEFAULT_PROMPT_VERSION,
+) -> EstimationResult:
     """La parte determinista: se puede probar sin llamar al modelo."""
     deadline = llm.inventory.deadline_weeks if llm.inventory is not None else None
     hours = inventory_hours(llm.inventory) if llm.inventory is not None else None
@@ -118,6 +128,9 @@ def estimate_from_draft(llm: DraftResult) -> EstimationResult:
         llm=llm,
         hours=hours,
         estimation_id=current_estimation_id() or "",
+        detail_level=detail_level,
+        output_format=output_format,
+        prompt_version=prompt_version,
     )
 
 
@@ -131,6 +144,8 @@ async def estimate(
     estimation_id: str | None = None,
     inventory: InventoryResult | None = None,
     on_inventory: InventoryCallback | None = None,
+    detail_level: DetailLevel = DetailLevel.MEDIUM,
+    output_format: OutputFormat = OutputFormat.PHASES_TABLE,
 ) -> EstimationResult:
     """La estimación completa. `scope_changes` son los cambios de alcance de la consultora.
 
@@ -143,10 +158,25 @@ async def estimate(
     el inventario con las respuestas en cuanto termina, antes del plan.
     """
     with estimation_scope(estimation_id or (review.estimation_id if review else None)):
-        log_event(logger, "estimation.started", from_review=review is not None, answers=len(answers))
+        log_event(
+            logger,
+            "estimation.started",
+            from_review=review is not None,
+            answers=len(answers),
+            detail_level=detail_level.value,
+            output_format=output_format.value,
+        )
         try:
             result = await _estimate(
-                transcription, scope_changes, on_event, review, answers, inventory, on_inventory
+                transcription,
+                scope_changes,
+                on_event,
+                review,
+                answers,
+                inventory,
+                on_inventory,
+                detail_level,
+                output_format,
             )
         except Exception as error:
             log_event(logger, "estimation.failed", logging.WARNING, error=type(error).__name__)
@@ -169,6 +199,8 @@ async def _estimate(
     answers: Sequence[ScopeAnswer],
     inventory: InventoryResult | None,
     on_inventory: InventoryCallback | None,
+    detail_level: DetailLevel,
+    output_format: OutputFormat,
 ) -> EstimationResult:
     changes = with_answers(scope_changes, answers)
     if review is None:
@@ -186,9 +218,9 @@ async def _estimate(
             transcription, changes, on_event, inventory_result=inventory, earlier_calls=review.inventory.calls
         )
     if on_event is None:
-        return estimate_from_draft(llm)
+        return estimate_from_draft(llm, detail_level=detail_level, output_format=output_format)
     on_event(StepStarted("precio"))
-    result = estimate_from_draft(llm)
+    result = estimate_from_draft(llm, detail_level=detail_level, output_format=output_format)
     weeks = result.pricing.plan.duration_weeks
     on_event(StepDone("precio", (
         f"Cronograma de {plural(weeks, 'semana', 'semanas')} y precio de "

@@ -48,9 +48,11 @@ from app.schemas.estimation import (
     OTHER_OPTION,
     UNKNOWN_OPTION,
     CallOut,
+    DetailLevel,
     EstimateResponse,
     EstimationDetail,
     EstimationOverview,
+    OutputFormat,
     QuestionsRequest,
     QuestionsResponse,
     ScopeQuestionOut,
@@ -91,6 +93,16 @@ ESTIMATION_STATUS = {
     "estimando": "en curso",
     "completa": "completa",
     "fallida": "falló",
+}
+DETAIL_LEVEL_LABELS = {
+    DetailLevel.SUMMARY: "Resumen",
+    DetailLevel.MEDIUM: "Medio",
+    DetailLevel.DETAILED: "Detallado",
+}
+OUTPUT_FORMAT_LABELS = {
+    OutputFormat.PHASES_TABLE: "Tabla por fases",
+    OutputFormat.LINE_ITEMS: "Desglose por partidas",
+    OutputFormat.NARRATIVE: "Narrativo",
 }
 
 
@@ -314,13 +326,41 @@ def answers_from_form(estimation_id: str, questions: list[ScopeQuestionOut]) -> 
     return answers
 
 
-def questions_form(review: QuestionsResponse) -> list[tuple[str, str]] | None:
-    """El formulario de preguntas. Devuelve las respuestas al pulsar un botón; si no, None."""
+def output_preferences_inputs(estimation_id: str) -> tuple[DetailLevel, OutputFormat]:
+    """Selectores tipados de nivel de detalle y formato de salida dentro del formulario."""
+    detail_levels = list(DetailLevel)
+    output_formats = list(OutputFormat)
+    detail_level = st.radio(
+        "Nivel de detalle",
+        detail_levels,
+        index=detail_levels.index(DetailLevel.MEDIUM),
+        format_func=lambda level: DETAIL_LEVEL_LABELS[level],
+        horizontal=True,
+        key=f"detalle-{estimation_id}",
+    )
+    output_format = st.selectbox(
+        "Formato de salida",
+        output_formats,
+        index=output_formats.index(OutputFormat.PHASES_TABLE),
+        format_func=lambda fmt: OUTPUT_FORMAT_LABELS[fmt],
+        key=f"formato-{estimation_id}",
+    )
+    return detail_level, output_format
+
+
+def questions_form(
+    review: QuestionsResponse,
+) -> tuple[list[tuple[str, str]], DetailLevel, OutputFormat] | None:
+    """El formulario del paso 2: preguntas (si hay) y preferencias tipadas de salida.
+    Devuelve (respuestas, detail_level, output_format) al pulsar un botón; si no, None."""
     estimation_id = review.estimation_id
     st.subheader("2. Antes de estimar")
     if not review.questions:
         st.success("La reunión responde todo lo que hace falta para estimar.")
-        return [] if st.button("Estimar", type="primary") else None
+        with st.form(f"preguntas-{estimation_id}"):
+            detail_level, output_format = output_preferences_inputs(estimation_id)
+            submitted = st.form_submit_button("Estimar", type="primary")
+        return ([], detail_level, output_format) if submitted else None
     st.write(questions_intro(review.questions))
     with st.form(f"preguntas-{estimation_id}"):
         for question in review.questions:
@@ -332,19 +372,33 @@ def questions_form(review: QuestionsResponse) -> list[tuple[str, str]] | None:
                 key=f"otra-{estimation_id}-{question.id}",
                 max_chars=2_000,
             )
+        st.divider()
+        detail_level, output_format = output_preferences_inputs(estimation_id)
         with_answers = st.form_submit_button("Estimar con estas respuestas", type="primary")
         without = st.form_submit_button("Estimar sin responder")
     if with_answers:
-        return answers_from_form(estimation_id, review.questions)
-    return [] if without else None
+        return answers_from_form(estimation_id, review.questions), detail_level, output_format
+    return ([], detail_level, output_format) if without else None
 
 
-def run_estimate(client: EstimatorClient, estimation_id: str, answers: list[tuple[str, str]]) -> bool:
-    """Pide la estimación con las respuestas, mostrando el avance. Devuelve si terminó."""
+def run_estimate(
+    client: EstimatorClient,
+    estimation_id: str,
+    answers: list[tuple[str, str]],
+    detail_level: DetailLevel = DetailLevel.MEDIUM,
+    output_format: OutputFormat = OutputFormat.PHASES_TABLE,
+) -> bool:
+    """Pide la estimación con las respuestas y preferencias, mostrando el avance. Devuelve si terminó."""
     with st.status("Estimando. Tarda alrededor de un minuto…", expanded=True) as status:
         view = ProgressView(status)
         try:
-            client.estimate(estimation_id, answers, on_event=view)
+            client.estimate(
+                estimation_id,
+                answers,
+                on_event=view,
+                detail_level=detail_level,
+                output_format=output_format,
+            )
         except ApiError as error:
             logger.warning("La estimación falló: %s", error.status_code)
             status.update(label="La estimación no se pudo completar", state="error", expanded=False)
@@ -407,9 +461,11 @@ def show_estimation(client: EstimatorClient, detail: EstimationDetail) -> None:
         st.text(detail.transcription)
 
     if detail.status == "revisada":
-        answers = questions_form(detail.questions)
-        if answers is not None and run_estimate(client, detail.estimation_id, answers):
-            st.rerun()
+        submission = questions_form(detail.questions)
+        if submission is not None:
+            answers, detail_level, output_format = submission
+            if run_estimate(client, detail.estimation_id, answers, detail_level, output_format):
+                st.rerun()
     elif detail.status == "estimando":
         st.info("Esta estimación está en curso. Actualiza en un momento para ver el resultado.")
         st.button("Actualizar")
@@ -428,7 +484,11 @@ def show_result(detail: EstimationDetail, result: EstimateResponse) -> None:
         steps = st.session_state.get("steps", {}).get(detail.estimation_id)
         if steps:
             st.markdown(markdown(steps_markdown(steps)), unsafe_allow_html=True)
-        st.caption(f"Identificador para buscarla en los logs: `{detail.estimation_id}`")
+        st.caption(
+            f"Prompt `{result.prompt_version}` · detalle: {DETAIL_LEVEL_LABELS[result.detail_level]} · "
+            f"formato: {OUTPUT_FORMAT_LABELS[result.output_format]} · "
+            f"identificador en los logs: `{detail.estimation_id}`"
+        )
     if detail.answers:
         with st.expander(f"Respuestas antes de estimar · {len(detail.answers)}"):
             lines = [f"- {answer.question} **{answer.answer}**" for answer in detail.answers]

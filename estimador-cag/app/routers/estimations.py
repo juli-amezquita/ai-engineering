@@ -60,11 +60,13 @@ from app.config import get_settings
 from app.logging_config import log_event
 from app.schemas.context import ContextResponse
 from app.schemas.estimation import (
+    DetailLevel,
     ErrorResponse,
     EstimateRequest,
     EstimateResponse,
     EstimationDetail,
     HistoryResponse,
+    OutputFormat,
     QuestionsRequest,
     QuestionsResponse,
 )
@@ -152,7 +154,14 @@ RESPONSES: dict[int | str, dict] = {
 )
 async def create_estimate(request: EstimateRequest, runs: Runs) -> EstimateResponse:
     answers = [ScopeAnswer(answer.question, answer.answer) for answer in request.answers]
-    return await _run(runs.estimate(str(request.estimation_id), answers))
+    return await _run(
+        runs.estimate(
+            str(request.estimation_id),
+            answers,
+            detail_level=request.detail_level,
+            output_format=request.output_format,
+        )
+    )
 
 
 @router.post(
@@ -331,10 +340,13 @@ async def stream_questions(request: QuestionsRequest, runs: Runs) -> AsyncIterat
         yield event
 
 
-async def claimed(request: EstimateRequest, runs: Runs) -> EstimationRecord:
+async def claimed(
+    request: EstimateRequest, runs: Runs
+) -> tuple[EstimationRecord, DetailLevel, OutputFormat]:
     """Toma la estimación antes de abrir el stream, para responder 404 o 409 como código HTTP."""
     answers = [ScopeAnswer(answer.question, answer.answer) for answer in request.answers]
-    return await _run(runs.claim(str(request.estimation_id), answers))
+    record = await _run(runs.claim(str(request.estimation_id), answers))
+    return record, request.detail_level, request.output_format
 
 
 @router.post(
@@ -345,10 +357,12 @@ async def claimed(request: EstimateRequest, runs: Runs) -> EstimationRecord:
     responses={422: RESPONSES[422], **NOT_FOUND, **CONFLICT},
 )
 async def stream_estimate(
-    record: Annotated[EstimationRecord, Depends(claimed)], runs: Runs
+    taken: Annotated[tuple[EstimationRecord, DetailLevel, OutputFormat], Depends(claimed)], runs: Runs
 ) -> AsyncIterator[ServerSentEvent]:
+    record, detail_level, output_format = taken
+
     async def work(on_event: EventCallback) -> EstimateResponse:
-        return await runs.run(record, on_event)
+        return await runs.run(record, on_event, detail_level=detail_level, output_format=output_format)
 
     async for event in _stream(work):
         yield event

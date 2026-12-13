@@ -27,6 +27,7 @@ respuestas, y no importa nada más de la aplicación.
 """
 
 from datetime import datetime
+from enum import Enum
 from typing import Literal
 from uuid import UUID
 
@@ -44,6 +45,24 @@ EXAMPLE_TRANSCRIPTION = (
 
 
 EstimationStatus = Literal["revisada", "estimando", "completa", "fallida"]
+
+DEFAULT_PROMPT_VERSION = "v1"
+
+
+class DetailLevel(str, Enum):
+    """Nivel de detalle que pide quien estima para la salida."""
+
+    SUMMARY = "summary"
+    MEDIUM = "medium"
+    DETAILED = "detailed"
+
+
+class OutputFormat(str, Enum):
+    """Formato de presentación preferido para los resultados de la estimación."""
+
+    PHASES_TABLE = "phases_table"
+    LINE_ITEMS = "line_items"
+    NARRATIVE = "narrative"
 
 
 class QuestionsRequest(BaseModel):
@@ -97,6 +116,14 @@ class EstimateRequest(BaseModel):
         default_factory=list,
         max_length=40,
         description="Respuestas a las preguntas antes de estimar. Python las escribe como cambios de alcance",
+    )
+    detail_level: DetailLevel = Field(
+        default=DetailLevel.MEDIUM,
+        description="Nivel de detalle de la estimación: summary, medium o detailed",
+    )
+    output_format: OutputFormat = Field(
+        default=OutputFormat.PHASES_TABLE,
+        description="Formato de salida preferido: phases_table, line_items o narrative",
     )
 
 
@@ -222,6 +249,18 @@ class EstimateResponse(BaseModel):
     )
     model: str
     provider: str
+    prompt_version: str = Field(
+        default=DEFAULT_PROMPT_VERSION,
+        description="Versión de las plantillas de prompts con la que se generó la estimación",
+    )
+    detail_level: DetailLevel = Field(
+        default=DetailLevel.MEDIUM,
+        description="Nivel de detalle con el que se pidió la estimación",
+    )
+    output_format: OutputFormat = Field(
+        default=OutputFormat.PHASES_TABLE,
+        description="Formato de salida con el que se pidió la estimación",
+    )
     summary: EstimateSummary
     usage: TokenUsage
     estimated_cost_usd: float | None = Field(

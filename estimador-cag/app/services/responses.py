@@ -118,6 +118,9 @@ def estimate_response(result: EstimationResult) -> EstimateResponse:
         client_proposal=result.client_proposal,
         model=llm.model,
         provider=llm.provider,
+        prompt_version=result.prompt_version,
+        detail_level=result.detail_level,
+        output_format=result.output_format,
         summary=EstimateSummary(
             project_name=llm.draft.project_name,
             project_type=llm.draft.project_type,

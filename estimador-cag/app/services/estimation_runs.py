@@ -38,7 +38,14 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from app.logging_config import log_event
-from app.schemas.estimation import EstimateResponse, EstimationDetail, EstimationOverview, QuestionsResponse
+from app.schemas.estimation import (
+    DetailLevel,
+    EstimateResponse,
+    EstimationDetail,
+    EstimationOverview,
+    OutputFormat,
+    QuestionsResponse,
+)
 from app.services.documents import (
     SCHEMA_VERSION,
     answer_document,
@@ -131,10 +138,17 @@ class EstimationRuns:
             return questions_response(review, estimation_id, name)
 
     async def estimate(
-        self, estimation_id: str, answers: Sequence[ScopeAnswer] = (), on_event: EventCallback | None = None
+        self,
+        estimation_id: str,
+        answers: Sequence[ScopeAnswer] = (),
+        on_event: EventCallback | None = None,
+        *,
+        detail_level: DetailLevel = DetailLevel.MEDIUM,
+        output_format: OutputFormat = OutputFormat.PHASES_TABLE,
     ) -> EstimateResponse:
         """Estima con las respuestas. Sirve para una `revisada` y también para una `fallida`."""
-        return await self.run(await self.claim(estimation_id, answers), on_event)
+        record = await self.claim(estimation_id, answers)
+        return await self.run(record, on_event, detail_level=detail_level, output_format=output_format)
 
     async def claim(self, estimation_id: str, answers: Sequence[ScopeAnswer] = ()) -> EstimationRecord:
         """Toma una estimación `revisada` o `fallida` para estimarla con estas respuestas."""
@@ -189,7 +203,14 @@ class EstimationRuns:
             log_event(logger, "estimation.conflict", logging.WARNING, status=current.status.value)
         raise EstimationConflictError(CONFLICTS[current.status].format(id=estimation_id))
 
-    async def run(self, record: EstimationRecord, on_event: EventCallback | None = None) -> EstimateResponse:
+    async def run(
+        self,
+        record: EstimationRecord,
+        on_event: EventCallback | None = None,
+        *,
+        detail_level: DetailLevel = DetailLevel.MEDIUM,
+        output_format: OutputFormat = OutputFormat.PHASES_TABLE,
+    ) -> EstimateResponse:
         """Estima una estimación ya tomada con `claim` y guarda lo que pase."""
         saved = inventory_from(record.inventory) if record.inventory is not None else None
         replaced_cost = 0.0  # lo que costó un inventario guardado que se rehízo con otras respuestas
@@ -210,6 +231,8 @@ class EstimationRuns:
                     inventory=saved,
                     on_inventory=keep_inventory,
                     on_event=on_event,
+                    detail_level=detail_level,
+                    output_format=output_format,
                 )
             except Exception as error:
                 # Lo que cobró el proveedor por respuestas que llegaron y no sirvieron (llm_port.LLMError)

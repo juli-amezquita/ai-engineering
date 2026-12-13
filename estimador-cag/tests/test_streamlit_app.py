@@ -19,6 +19,7 @@ from app.context.checklist import CHECKLIST
 from app.context.examples import ESTIMATION_EXAMPLES
 from app.main import app
 from app.routers.estimations import get_estimator, get_reviewer
+from app.schemas.estimation import DetailLevel, OutputFormat
 from app.services.estimation_service import ScopeReview, estimate_from_draft
 from app.services.inventory_service import (
     InventoryResult,
@@ -106,15 +107,36 @@ class FakeServices:
             on_event(event)
         return ScopeReview(InventoryResult(SAMPLE, CALLS[:1], scope_changes), self.questions, scope_changes)
 
-    async def estimate(self, transcription, scope_changes=None, on_event=None, *, review=None, answers=(), **_):
-        self.estimated.append({"transcription": transcription, "review": review, "answers": list(answers)})
+    async def estimate(
+        self,
+        transcription,
+        scope_changes=None,
+        on_event=None,
+        *,
+        review=None,
+        answers=(),
+        detail_level=DetailLevel.MEDIUM,
+        output_format=OutputFormat.PHASES_TABLE,
+        **_,
+    ):
+        self.estimated.append({
+            "transcription": transcription,
+            "review": review,
+            "answers": list(answers),
+            "detail_level": detail_level,
+            "output_format": output_format,
+        })
         if self.failures:
             raise self.failures.pop(0)
         for event in PROGRESS if on_event is not None else ():  # el reintento no pide el avance
             on_event(event)
         n = len(self.estimated)
         changes = with_answers(scope_changes, answers)
-        result = estimate_from_draft(DraftResult(ESTIMATION_EXAMPLES[1].draft, "anthropic", CALLS, changes))
+        result = estimate_from_draft(
+            DraftResult(ESTIMATION_EXAMPLES[1].draft, "anthropic", CALLS, changes),
+            detail_level=detail_level,
+            output_format=output_format,
+        )
         return dataclasses.replace(
             result,
             internal_report=self.report or f"# Informe interno {n}\n\nPrecio: $263,044",
@@ -162,11 +184,13 @@ def test_revisa_el_alcance_y_pregunta_con_opciones(services):
     assert services.reviewed == [TRANSCRIPTION] and services.estimated == []
     assert test.status[0].label == "Alcance revisado en 38 segundos"
     assert any("1 pregunta que la reunión dejó abierta y 1 dato que falta" in text for text in markdowns(test))
-    pilot, contents = test.radio
+    pilot, contents, detail_radio = test.radio
     assert pilot.label == PILOT.question and contents.label == CONTENTS.question
     assert pilot.options == ["En dos canteras", "En las nueve", OTHER, UNKNOWN]
     assert contents.options == [*CONTENTS.options, OTHER, UNKNOWN]
     assert pilot.value is None and contents.value is None  # nada elegido de antemano
+    assert detail_radio.label == "Nivel de detalle" and detail_radio.value == DetailLevel.MEDIUM
+    assert test.selectbox[1].label == "Formato de salida" and test.selectbox[1].value == OutputFormat.PHASES_TABLE
     captions = [caption.value for caption in test.caption]
     assert "Sin respuesta, no se estima: Piloto en dos canteras con formación a supervisores." in captions
     # quedó guardada en la API y abierta
@@ -222,10 +246,28 @@ def test_si_la_reunion_responde_todo_estima_sin_formulario(services):
     test = review(start())
 
     assert "La reunión responde todo lo que hace falta para estimar." in [block.value for block in test.success]
-    assert len(test.radio) == 0
+    assert [radio.label for radio in test.radio] == ["Nivel de detalle"]
+    test.radio[0].set_value(DetailLevel.SUMMARY)
+    test.selectbox[1].set_value(OutputFormat.LINE_ITEMS)
     button(test, "Estimar").click().run()
     assert services.estimated[0]["answers"] == []
+    assert services.estimated[0]["detail_level"] is DetailLevel.SUMMARY
+    assert services.estimated[0]["output_format"] is OutputFormat.LINE_ITEMS
     assert "# Propuesta 1" in markdowns(test)
+
+
+def test_envia_nivel_de_detalle_y_formato_de_salida(services):
+    test = review(start())
+    test.radio[2].set_value(DetailLevel.DETAILED)
+    test.selectbox[1].set_value(OutputFormat.NARRATIVE)
+    button(test, "Estimar sin responder").click().run()
+
+    assert not test.exception
+    (call,) = services.estimated
+    assert call["detail_level"] is DetailLevel.DETAILED
+    assert call["output_format"] is OutputFormat.NARRATIVE
+    captions = [caption.value for caption in test.caption]
+    assert any("Prompt `v1` · detalle: Detallado · formato: Narrativo" in text for text in captions)
 
 
 def test_solo_deja_pasar_el_html_de_los_saltos_de_linea(services):

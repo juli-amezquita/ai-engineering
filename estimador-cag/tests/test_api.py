@@ -15,7 +15,13 @@ from app.config import get_settings
 from app.context.examples import ESTIMATION_EXAMPLES
 from app.main import app
 from app.routers.estimations import get_estimator, get_reviewer
-from app.schemas.estimation import EXAMPLE_TRANSCRIPTION
+from app.schemas.estimation import (
+    EXAMPLE_TRANSCRIPTION,
+    DetailLevel,
+    EstimateRequest,
+    EstimateResponse,
+    OutputFormat,
+)
 from app.services.estimation_service import ScopeReview, estimate_from_draft
 from app.services.inventory_service import InventoryResult
 from app.services.llm_port import estimate_cost_usd
@@ -68,12 +74,29 @@ async def reviewer(transcription, scope_changes=None, on_event=None):
 def from_draft(draft=ESTIMATION_EXAMPLES[1].draft, received: dict | None = None):
     """Un estimador que no llama al modelo: el borrador de un ejemplo, con los cambios de alcance."""
 
-    async def estimator(transcription, scope_changes=None, *, answers=(), **_):
+    async def estimator(
+        transcription,
+        scope_changes=None,
+        *,
+        answers=(),
+        detail_level=DetailLevel.MEDIUM,
+        output_format=OutputFormat.PHASES_TABLE,
+        **_,
+    ):
         changes = with_answers(scope_changes, answers)
         if received is not None:
-            received.update(transcription=transcription, scope_changes=changes)
+            received.update(
+                transcription=transcription,
+                scope_changes=changes,
+                detail_level=detail_level,
+                output_format=output_format,
+            )
         call = CallUsage("claude-haiku-5-5", 1_656, 20_515, 0, 9_759, 44_466, label="Plan")
-        return estimate_from_draft(DraftResult(draft, "anthropic", (call,), changes))
+        return estimate_from_draft(
+            DraftResult(draft, "anthropic", (call,), changes),
+            detail_level=detail_level,
+            output_format=output_format,
+        )
 
     return estimator
 
@@ -410,3 +433,57 @@ def test_a_failed_plan_is_retried_without_reading_the_meeting_again(client, fake
     done = client.get(f"{HISTORY}/{estimation_id}").json()
     assert done["status"] == "completa" and done["error"] is None
     assert done["cost_usd"] == pytest.approx(4 * CALL_COST, abs=1e-6)
+
+
+def test_estimate_request_validates_and_serializes_typed_preferences(client):
+    received: dict = {}
+    use_reviewer(reviewer)
+    use_estimator(from_draft(received=received))
+    estimation_id = ask(client)
+
+    parsed = EstimateRequest(
+        estimation_id=estimation_id,
+        detail_level=DetailLevel.DETAILED,
+        output_format=OutputFormat.NARRATIVE,
+    )
+    dumped = parsed.model_dump(mode="json")
+    assert dumped["detail_level"] == "detailed" and dumped["output_format"] == "narrative"
+
+    response = client.post(
+        ESTIMATE,
+        json={"estimation_id": estimation_id, "detail_level": "detailed", "output_format": "narrative"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert received["detail_level"] is DetailLevel.DETAILED
+    assert received["output_format"] is OutputFormat.NARRATIVE
+    assert data["detail_level"] == "detailed"
+    assert data["output_format"] == "narrative"
+    assert data["prompt_version"] == "v1"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"detail_level": "ultra"},
+        {"output_format": "pdf"},
+    ],
+)
+def test_estimate_rejects_invalid_enum_preferences(client, extra):
+    use_reviewer(reviewer)
+    estimation_id = ask(client)
+    response = client.post(ESTIMATE, json={"estimation_id": estimation_id, **extra})
+    assert response.status_code == 422
+
+
+def test_estimate_response_keeps_backwards_compatibility_with_saved_records(client):
+    use_reviewer(reviewer)
+    use_estimator(from_draft())
+    estimation_id = ask(client)
+    payload = client.post(ESTIMATE, json={"estimation_id": estimation_id}).json()
+    for field in ("prompt_version", "detail_level", "output_format"):
+        payload.pop(field)
+    restored = EstimateResponse.model_validate(payload)
+    assert restored.prompt_version == "v1"
+    assert restored.detail_level is DetailLevel.MEDIUM
+    assert restored.output_format is OutputFormat.PHASES_TABLE

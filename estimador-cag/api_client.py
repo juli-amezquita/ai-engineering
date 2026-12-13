@@ -25,10 +25,12 @@ from pydantic import BaseModel
 
 from app.schemas.context import ContextResponse
 from app.schemas.estimation import (
+    DetailLevel,
     EstimateResponse,
     EstimationDetail,
     EstimationOverview,
     HistoryResponse,
+    OutputFormat,
     QuestionsResponse,
 )
 from app.schemas.health import HealthResponse
@@ -97,11 +99,17 @@ class EstimatorClient:
         estimation_id: str,
         answers: Sequence[tuple[str, str]] = (),
         on_event: ProgressCallback | None = None,
+        *,
+        detail_level: DetailLevel = DetailLevel.MEDIUM,
+        output_format: OutputFormat = OutputFormat.PHASES_TABLE,
     ) -> EstimateResponse:
-        """La estimación de una ya revisada, con las respuestas como (pregunta, respuesta)."""
+        """La estimación de una ya revisada, con las respuestas como (pregunta, respuesta) y las
+        preferencias de salida."""
         body = {
             "estimation_id": estimation_id,
             "answers": [{"question": question, "answer": answer} for question, answer in answers],
+            "detail_level": detail_level.value,
+            "output_format": output_format.value,
         }
         return self._stream("/api/v1/estimate/stream", body, EstimateResponse, on_event)
 
