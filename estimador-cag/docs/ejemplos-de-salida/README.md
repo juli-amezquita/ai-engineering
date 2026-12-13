@@ -1,6 +1,6 @@
 # Ejemplos de salida
 
-Esta carpeta tiene la salida real de una estimación, para ver qué devuelve el estimador sin tener una API key. Usa la transcripción de prueba [`onboarding_seguridad_canteras.txt`](../transcripciones/onboarding_seguridad_canteras.txt) y se generó el 2026-12-02 con `claude-haiku-5-5` y el código de esta versión, en los dos pasos de la API: primero las preguntas y después la estimación con las respuestas.
+Esta carpeta tiene la salida real de una estimación, para ver qué devuelve el estimador sin tener una API key. Usa la transcripción de prueba [`onboarding_seguridad_canteras.txt`](../../transcripciones/onboarding_seguridad_canteras.txt) y se generó el 2026-12-02 con `claude-haiku-5-5` y el código de esta versión, en los dos pasos de la API: primero las preguntas y después la estimación con las respuestas.
 
 | Archivo | Qué es |
 |---|---|
@@ -11,7 +11,7 @@ Esta carpeta tiene la salida real de una estimación, para ver qué devuelve el 
 
 ## Las preguntas
 
-La revisión del alcance tardó 35 segundos y costó unos 0.004 USD. La reunión no dejó ninguna pregunta abierta, pero no responde seis datos de la lista: qué sistema de RR. HH. usan, qué datos hay que leer de él, quién prepara los contenidos, cómo entran los usuarios, quién forma a los usuarios y qué datos personales se guardan. Se respondieron con las respuestas fijas de [`evals/respuestas/onboarding_seguridad_canteras.txt`](../evals/respuestas/onboarding_seguridad_canteras.txt), las mismas con las que se midió la estabilidad. Por ejemplo: un HRIS con API estándar, leer los empleados con su historial, el cliente prepara los contenidos y la consultora forma a los usuarios.
+La revisión del alcance tardó 35 segundos y costó unos 0.004 USD. La reunión no dejó ninguna pregunta abierta, pero no responde seis datos de la lista: qué sistema de RR. HH. usan, qué datos hay que leer de él, quién prepara los contenidos, cómo entran los usuarios, quién forma a los usuarios y qué datos personales se guardan. Se respondieron con las respuestas fijas de [`evals/respuestas/onboarding_seguridad_canteras.txt`](../../evals/respuestas/onboarding_seguridad_canteras.txt), las mismas con las que se midió la estabilidad. Por ejemplo: un HRIS con API estándar, leer los empleados con su historial, el cliente prepara los contenidos y la consultora forma a los usuarios.
 
 ## La estimación
 
@@ -30,4 +30,4 @@ Los cuatro puntos por confirmar son la formación de los contratistas, que la re
 
 De las 2,099 horas, 228 las puso el modelo, porque el catálogo no tiene datos públicos para esos componentes, como el certificado firmado en la tablet, las encuestas de seguimiento o el análisis de la rotación con el historial. El informe las marca «a revisar».
 
-La misma transcripción puede dar estimaciones algo distintas en cada llamada: en diez estimaciones con las mismas respuestas, las horas base fueron de 2,083 a 2,558. El detalle está en "Cómo se decide el alcance", en el [README del proyecto](../README.md).
+La misma transcripción puede dar estimaciones algo distintas en cada llamada: en diez estimaciones con las mismas respuestas, las horas base fueron de 2,083 a 2,558. El detalle está en "Cómo se decide el alcance", en el [README del proyecto](../../README.md).
