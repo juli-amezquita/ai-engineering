@@ -146,6 +146,7 @@ async def estimate(
     on_inventory: InventoryCallback | None = None,
     detail_level: DetailLevel = DetailLevel.MEDIUM,
     output_format: OutputFormat = OutputFormat.PHASES_TABLE,
+    prompt_version: str = DEFAULT_PROMPT_VERSION,
 ) -> EstimationResult:
     """La estimación completa. `scope_changes` son los cambios de alcance de la consultora.
 
@@ -165,6 +166,7 @@ async def estimate(
             answers=len(answers),
             detail_level=detail_level.value,
             output_format=output_format.value,
+            prompt_version=prompt_version,
         )
         try:
             result = await _estimate(
@@ -177,6 +179,7 @@ async def estimate(
                 on_inventory,
                 detail_level,
                 output_format,
+                prompt_version,
             )
         except Exception as error:
             log_event(logger, "estimation.failed", logging.WARNING, error=type(error).__name__)
@@ -201,26 +204,59 @@ async def _estimate(
     on_inventory: InventoryCallback | None,
     detail_level: DetailLevel,
     output_format: OutputFormat,
+    prompt_version: str,
 ) -> EstimationResult:
     changes = with_answers(scope_changes, answers)
     if review is None:
-        llm = await generate_draft_from_inventory(transcription, changes, on_event)
+        llm = await generate_draft_from_inventory(
+            transcription,
+            changes,
+            on_event,
+            detail_level=detail_level,
+            output_format=output_format,
+            prompt_version=prompt_version,
+        )
     elif changes == review.scope_changes:
         llm = await generate_draft_from_inventory(
-            transcription, changes, on_event, inventory_result=review.inventory
+            transcription,
+            changes,
+            on_event,
+            inventory_result=review.inventory,
+            detail_level=detail_level,
+            output_format=output_format,
+            prompt_version=prompt_version,
         )
     else:
         if inventory is None or inventory.scope_changes != changes:
-            inventory = await generate_inventory(transcription, changes, on_event, ANSWERED_INVENTORY)
+            inventory = await generate_inventory(
+                transcription, changes, on_event, ANSWERED_INVENTORY, prompt_version=prompt_version
+            )
             if on_inventory is not None:
                 await on_inventory(inventory)
         llm = await generate_draft_from_inventory(
-            transcription, changes, on_event, inventory_result=inventory, earlier_calls=review.inventory.calls
+            transcription,
+            changes,
+            on_event,
+            inventory_result=inventory,
+            earlier_calls=review.inventory.calls,
+            detail_level=detail_level,
+            output_format=output_format,
+            prompt_version=prompt_version,
         )
     if on_event is None:
-        return estimate_from_draft(llm, detail_level=detail_level, output_format=output_format)
+        return estimate_from_draft(
+            llm,
+            detail_level=detail_level,
+            output_format=output_format,
+            prompt_version=prompt_version,
+        )
     on_event(StepStarted("precio"))
-    result = estimate_from_draft(llm, detail_level=detail_level, output_format=output_format)
+    result = estimate_from_draft(
+        llm,
+        detail_level=detail_level,
+        output_format=output_format,
+        prompt_version=prompt_version,
+    )
     weeks = result.pricing.plan.duration_weeks
     on_event(StepDone("precio", (
         f"Cronograma de {plural(weeks, 'semana', 'semanas')} y precio de "

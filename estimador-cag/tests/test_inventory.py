@@ -211,7 +211,7 @@ def test_generate_inventory_asks_for_the_missing_hours(fake_anthropic):
     assert hours_call["system"][0]["text"] == get_hours_prompt()
     assert hours_call["output_config"]["format"] == {"type": "json_schema", "schema": claude_schema(MissingHours)}
     content = user_text(hours_call)
-    assert content.startswith("Transcripción de prueba\n\n<requisitos_sin_horas>")
+    assert content.startswith("<transcripcion>\nTranscripción de prueba\n</transcripcion>\n\n<requisitos_sin_horas>")
     assert "1. Requisito de encuestas Componente: Encuestas a empleados (encuestas)" in content
     assert "analitica" not in content  # el opcional no se estima
     assert len(result.calls) == 2 and result.completed == ("Requisito de encuestas",)

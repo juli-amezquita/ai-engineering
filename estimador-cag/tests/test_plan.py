@@ -51,9 +51,12 @@ PLAN = plan((1, 1, 1), (2, 1, 3), (3, 1, 2), (4, 2, 2), (5, 2, 3), (6, 2, 2))
 
 def test_prompt_order_examples_and_no_money():
     prompt = get_plan_prompt()
-    headings = ["# Rol", "# Tarea", "# Qué devolver", "===== ESTIMACIÓN DE REFERENCIA 1",
-                "## Partidas de trabajo", "===== FIN DE LAS ESTIMACIONES", "# Alcance",
-                "# Reglas del cronograma", "# Restricciones"]
+    headings = [
+        "<instructions>", "# Rol", "# Tarea", "# Qué devolver",
+        "\n<reference_projects>\n", '<example index="1">', "## Partidas de trabajo", "</reference_projects>",
+        "<rules>", "# Alcance", "# Reglas del cronograma", "# Restricciones",
+        "<output_preferences>",
+    ]
     positions = [prompt.index(heading) for heading in headings]
     assert positions == sorted(positions)
     assert '"assignments"' in prompt and '"tasks"' not in prompt

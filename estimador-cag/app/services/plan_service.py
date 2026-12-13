@@ -22,6 +22,8 @@ vuelve a pedir.
 
 from functools import lru_cache
 
+from app.prompts.loader import render_estimation_prompt, render_estimation_system
+from app.schemas.estimation import DEFAULT_PROMPT_VERSION, DetailLevel, OutputFormat
 from app.schemas.inventory import ScopeInventory
 from app.schemas.plan import PlanDraft
 from app.services.catalog_hours import REVIEW, inventory_hours
@@ -29,7 +31,7 @@ from app.services.draft_assembly import assemble_draft
 from app.services.formatting import number
 from app.services.inventory_service import InventoryResult, generate_inventory
 from app.services.llm_service import CallUsage, DraftResult, answered_by, call_structured
-from app.services.plan_prompt import PLAN_PROMPT_VERSION, build_plan_message, build_plan_prompt
+from app.services.plan_prompt import format_inventory
 from app.services.planning import NotASoftwareProjectError
 from app.services.progress import (
     EventCallback,
@@ -42,8 +44,12 @@ from app.services.progress import (
 
 
 @lru_cache
-def get_plan_prompt() -> str:
-    return build_plan_prompt()
+def get_plan_prompt(
+    detail_level: DetailLevel = DetailLevel.MEDIUM,
+    output_format: OutputFormat = OutputFormat.PHASES_TABLE,
+    version: str = DEFAULT_PROMPT_VERSION,
+) -> str:
+    return render_estimation_system(detail_level=detail_level, output_format=output_format, version=version)
 
 
 def hours_summary(base_hours: int, review_hours: int) -> str:
@@ -68,6 +74,9 @@ async def generate_draft_from_inventory(
     *,
     inventory_result: InventoryResult | None = None,
     earlier_calls: tuple[CallUsage, ...] = (),
+    detail_level: DetailLevel = DetailLevel.MEDIUM,
+    output_format: OutputFormat = OutputFormat.PHASES_TABLE,
+    prompt_version: str = DEFAULT_PROMPT_VERSION,
 ) -> DraftResult:
     """El borrador en dos llamadas. Si el inventario dice que no es software, no hay segunda.
 
@@ -76,19 +85,29 @@ async def generate_draft_from_inventory(
     """
     notify = on_event or (lambda event: None)
     if inventory_result is None:
-        inventory_result = await generate_inventory(transcription, scope_changes, on_event)
+        inventory_result = await generate_inventory(
+            transcription, scope_changes, on_event, prompt_version=prompt_version
+        )
     inventory = inventory_result.inventory
     ensure_software(inventory)
     hours = inventory_hours(inventory)
     notify(StepDone("horas", hours_summary(hours.base_hours, hours.hours_of(REVIEW))))
     notify(StepStarted("plan"))
+    system_prompt, user_message = render_estimation_prompt(
+        version=prompt_version,
+        transcription=transcription,
+        inventory_text=format_inventory(inventory, hours),
+        scope_changes=scope_changes,
+        detail_level=detail_level,
+        output_format=output_format,
+    )
     plan, plan_call = await call_structured(
-        get_plan_prompt(),
-        build_plan_message(transcription, inventory, hours, scope_changes),
+        system_prompt,
+        user_message,
         PlanDraft,
         "Plan",
         on_text=watch(proposal_so_far, on_event),
-        prompt_version=PLAN_PROMPT_VERSION,
+        prompt_version=f"plan-{prompt_version}",
     )
     notify(proposal_so_far(plan.model_dump()))
     weeks = sum(phase.weeks for phase in plan.phases)

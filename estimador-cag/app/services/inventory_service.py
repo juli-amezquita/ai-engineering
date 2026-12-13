@@ -16,15 +16,16 @@ los escribe y un resumen al terminar.
 from dataclasses import dataclass
 from functools import lru_cache
 
+from app.prompts.loader import (
+    render_inventory_prompt,
+    render_inventory_system,
+    render_missing_hours_prompt,
+    render_missing_hours_system,
+)
+from app.schemas.estimation import DEFAULT_PROMPT_VERSION
 from app.schemas.inventory import MissingHours, ScopeInventory
 from app.services.catalog_hours import InventoryHours, inventory_hours, missing_hours
-from app.services.inventory_prompt import (
-    HOURS_PROMPT_VERSION,
-    INVENTORY_PROMPT_VERSION,
-    build_hours_prompt,
-    build_inventory_prompt,
-    format_missing,
-)
+from app.services.inventory_prompt import format_missing
 from app.services.llm_service import CallUsage, EstimationError, call_structured
 from app.services.progress import (
     EventCallback,
@@ -34,7 +35,6 @@ from app.services.progress import (
     requirements_so_far,
     watch,
 )
-from app.services.prompt_builder import build_user_message
 from app.services.scope_rules import estimated, pending
 
 
@@ -56,13 +56,13 @@ class InventoryResult:
 
 
 @lru_cache
-def get_inventory_prompt() -> str:
-    return build_inventory_prompt()
+def get_inventory_prompt(version: str = DEFAULT_PROMPT_VERSION) -> str:
+    return render_inventory_system(version=version)
 
 
 @lru_cache
-def get_hours_prompt() -> str:
-    return build_hours_prompt()
+def get_hours_prompt(version: str = DEFAULT_PROMPT_VERSION) -> str:
+    return render_missing_hours_system(version=version)
 
 
 def fill_hours(inventory: ScopeInventory, positions: list[int], answer: MissingHours) -> ScopeInventory:
@@ -96,19 +96,23 @@ async def generate_inventory(
     scope_changes: str | None = None,
     on_event: EventCallback | None = None,
     label: str = "Inventario",
+    *,
+    prompt_version: str = DEFAULT_PROMPT_VERSION,
 ) -> InventoryResult:
     """Pide al modelo el inventario de alcance y completa las horas que falten. `label` nombra la
     llamada en las métricas: el inventario que se repite con las respuestas lleva otro nombre."""
     notify = on_event or (lambda event: None)
     notify(StepStarted("inventario"))
-    user_message = build_user_message(transcription, scope_changes)
+    system_prompt, user_message = render_inventory_prompt(
+        transcription, scope_changes, version=prompt_version
+    )
     inventory, call = await call_structured(
-        get_inventory_prompt(),
+        system_prompt,
         user_message,
         ScopeInventory,
         label,
         on_text=watch(requirements_so_far, on_event),
-        prompt_version=INVENTORY_PROMPT_VERSION,
+        prompt_version=f"inventario-{prompt_version}",
     )
     if inventory.is_software_project:  # si no lo es, la estimación se detiene después
         notify(requirements_so_far(inventory.model_dump()))
@@ -120,12 +124,15 @@ async def generate_inventory(
     notify(StepStarted("horas_faltantes"))
 
     missing = [inventory.requirements[index] for index in positions]
-    message = (
-        f"{user_message}\n\n<requisitos_sin_horas>\n"
-        f"{format_missing(missing, inventory.platform)}\n</requisitos_sin_horas>"
+    hours_system, hours_message = render_missing_hours_prompt(
+        user_message, format_missing(missing, inventory.platform), version=prompt_version
     )
     answer, hours_call = await call_structured(
-        get_hours_prompt(), message, MissingHours, "Horas que faltaban", prompt_version=HOURS_PROMPT_VERSION
+        hours_system,
+        hours_message,
+        MissingHours,
+        "Horas que faltaban",
+        prompt_version=f"horas-{prompt_version}",
     )
     inventory = fill_hours(inventory, positions, answer)
     still_missing = [inventory.requirements[index].description for index in missing_hours(inventory)]

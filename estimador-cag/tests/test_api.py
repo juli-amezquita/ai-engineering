@@ -487,3 +487,58 @@ def test_estimate_response_keeps_backwards_compatibility_with_saved_records(clie
     assert restored.prompt_version == "v1"
     assert restored.detail_level is DetailLevel.MEDIUM
     assert restored.output_format is OutputFormat.PHASES_TABLE
+
+
+def test_estimate_endpoint_renders_jinja_prompts_with_preferences_and_logs_without_pii(
+    client, fake_anthropic, caplog
+):
+    """De punta a punta sin API real: el endpoint renderiza (system, user) con loader.py, pasa las
+    preferencias al modelo, emite prompt.rendered sin datos personales y devuelve prompt_version."""
+    messages = fake_anthropic(
+        model_response(text=SAMPLE.model_dump_json()),
+        model_response(text=PLAN.model_dump_json()),
+    )
+    caplog.set_level("INFO")
+    secret_transcription = (
+        EXAMPLE_TRANSCRIPTION + " Contacto interno: Marta Quintero (marta@canteras.example)."
+    )
+    estimation_id = ask(client, transcription=secret_transcription)
+    response = client.post(
+        ESTIMATE,
+        json={
+            "estimation_id": estimation_id,
+            "detail_level": "detailed",
+            "output_format": "narrative",
+        },
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["prompt_version"] == "v1"
+    assert data["detail_level"] == "detailed"
+    assert data["output_format"] == "narrative"
+
+    plan_call = messages.calls[-1]
+    system_text = plan_call["system"][0]["text"]
+    user_message = user_text(plan_call)
+    assert "<output_preferences>" in system_text
+    assert "Formato preferido (`narrative`)" in system_text
+    assert "Formato preferido (`phases_table`)" not in system_text
+    assert "Nivel detallado: en `assumptions` lista explícitamente las asunciones aplicables por etapa" in system_text
+    assert f"<transcripcion>\n{secret_transcription}\n</transcripcion>" in user_message
+
+    rendered_logs = [
+        getattr(record, "fields", {})
+        for record in caplog.records
+        if record.getMessage() == "prompt.rendered"
+    ]
+    assert any(
+        fields.get("prompt") == "estimation"
+        and fields.get("version") == "v1"
+        and fields.get("detail_level") == "detailed"
+        and fields.get("output_format") == "narrative"
+        for fields in rendered_logs
+    )
+    assert all(
+        "Marta Quintero" not in str(fields) and "marta@canteras.example" not in str(fields)
+        for fields in rendered_logs
+    )

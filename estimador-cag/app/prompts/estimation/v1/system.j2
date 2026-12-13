@@ -20,7 +20,7 @@ Un JSON con el esquema que fija la API, como las respuestas de las referencias:
 - `project_summary` e `internal_risks` son para el informe interno: escribe con franqueza lo que puede salir mal para la consultora.
 - `value_proposition` es para el cliente: va dirigida a su dirección, en un tono profesional y concreto, y habla de su problema, de la solución y de sus beneficios. Sin horas, costos ni precios: las cifras las pone el sistema.
 - `phases` son las etapas del cronograma que verá el cliente, con lo que recibe al terminar cada una.
-- `client_questions` son los datos del cliente que te faltan, escritos como pregunta: el sistema los presenta como puntos por confirmar. No repitas las preguntas ni los datos que faltan del inventario, ni lo que ya responde la sección `<cambios_de_alcance>`. Lista vacía si no falta ninguno.
+- `client_questions` son los datos del cliente que te faltan, escritos como pregunta: el sistema los presenta como puntos por confirmar. No repitas las preguntas ni los datos que faltan del inventario, ni lo que ya responde la sección <cambios_de_alcance>. Lista vacía si no falta ninguno.
 </instructions>
 
 {% include "estimation/v1/examples.j2" %}
@@ -32,7 +32,7 @@ Un JSON con el esquema que fija la API, como las respuestas de las referencias:
 - `out_of_scope` recoge lo que el inventario marca como excluido y las exclusiones habituales de la consultora, como el soporte después del hipercuidado o el consumo de la nube y de las APIs en producción.
 - `assumptions` recoge solo dos cosas: las condiciones fijas de la consultora, incluidas las legales, y las condiciones que dijo el cliente en la reunión. Nada que la reunión no decidió.
 - `project_type` describe la plataforma del inventario.
-- Si el mensaje trae una sección `<cambios_de_alcance>`, la escribió la consultora y ya está aplicada en el inventario: tenla en cuenta en los textos.
+- Si el mensaje trae una sección <cambios_de_alcance>, la escribió la consultora y ya está aplicada en el inventario: tenla en cuenta en los textos.
 
 # Reglas del cronograma
 - Cada partida aparece una sola vez en `assignments`, con el número que tiene en el inventario.

@@ -86,25 +86,37 @@ def _format_work_item(index: int, name: str, hours: dict[str, int]) -> str:
     return f"{index}. {name}: {number(sum(hours.values()))} h ({detail})"
 
 
+def build_reference_view(index: int, example: ReferenceEstimation) -> ReferenceProjectView:
+    """Prepara una referencia calculada en Python para `examples.j2`."""
+    items = tuple(
+        _format_work_item(item_index, line.name, line.hours)
+        for item_index, line in enumerate(work_items(example.hours), start=1)
+    )
+    return ReferenceProjectView(
+        number=index,
+        meeting_summary=example.meeting_summary,
+        items=items,
+        plan_json=example.plan.model_dump_json(indent=2),
+    )
+
+
 def build_reference_views(
     examples: Sequence[ReferenceEstimation] = ESTIMATION_EXAMPLES,
 ) -> tuple[ReferenceProjectView, ...]:
     """Prepara las referencias calculadas en Python para el bucle `{% for %}` de `examples.j2`."""
-    views = []
-    for index, example in enumerate(examples, start=1):
-        items = tuple(
-            _format_work_item(item_index, line.name, line.hours)
-            for item_index, line in enumerate(work_items(example.hours), start=1)
-        )
-        views.append(
-            ReferenceProjectView(
-                number=index,
-                meeting_summary=example.meeting_summary,
-                items=items,
-                plan_json=example.plan.model_dump_json(indent=2),
-            )
-        )
-    return tuple(views)
+    return tuple(build_reference_view(index, example) for index, example in enumerate(examples, start=1))
+
+
+def render_reference_example(
+    index: int,
+    example: ReferenceEstimation,
+    version: str = DEFAULT_PROMPT_VERSION,
+) -> str:
+    """Renderiza un bloque `<example>` individual desde `examples.j2` (para `GET /api/v1/context`)."""
+    validate_version(version)
+    template = _env.get_template(f"estimation/{version}/examples.j2")
+    rendered = template.render(reference_projects=(build_reference_view(index, example),)).strip()
+    return rendered.removeprefix("<reference_projects>\n").removesuffix("\n</reference_projects>").strip()
 
 
 def _format_component(component: Component) -> str:
@@ -155,7 +167,7 @@ def render_estimation_system(
         weekly_base_hours=WEEKLY_BASE_HOURS,
         detail_level=detail_level.value,
         output_format=output_format.value,
-    )
+    ).strip()
 
 
 def render_estimation_prompt(
@@ -185,7 +197,7 @@ def render_estimation_prompt(
         transcription=transcription,
         inventory_text=inventory_text,
         scope_changes=scope_changes,
-    )
+    ).strip()
     log_event(
         logger,
         "prompt.rendered",
@@ -209,7 +221,7 @@ def render_inventory_system(version: str = DEFAULT_PROMPT_VERSION) -> str:
         checklist_items=list(CHECKLIST.values()),
         conventions=list(CONVENTIONS),
         catalog_text=_format_catalog(),
-    )
+    ).strip()
 
 
 def render_inventory_prompt(
@@ -221,7 +233,7 @@ def render_inventory_prompt(
     validate_version(version)
     system = render_inventory_system(version=version)
     user_template = _env.get_template(f"inventory/{version}/user.j2")
-    user = user_template.render(transcription=transcription, scope_changes=scope_changes)
+    user = user_template.render(transcription=transcription, scope_changes=scope_changes).strip()
     log_event(
         logger,
         "prompt.rendered",
@@ -237,7 +249,7 @@ def render_missing_hours_system(version: str = DEFAULT_PROMPT_VERSION) -> str:
     validate_version(version)
     sizes = "; ".join(f"{size}: {text}" for size, text in SIZE_CRITERIA.items())
     template = _env.get_template(f"missing_hours/{version}/system.j2")
-    return template.render(roles=", ".join(ROLES), sizes=sizes)
+    return template.render(roles=", ".join(ROLES), sizes=sizes).strip()
 
 
 def render_missing_hours_prompt(
@@ -249,7 +261,7 @@ def render_missing_hours_prompt(
     validate_version(version)
     system = render_missing_hours_system(version=version)
     user_template = _env.get_template(f"missing_hours/{version}/user.j2")
-    user = user_template.render(base_message=base_message, missing_text=missing_text)
+    user = user_template.render(base_message=base_message, missing_text=missing_text).strip()
     log_event(
         logger,
         "prompt.rendered",
