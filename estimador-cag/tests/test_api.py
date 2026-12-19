@@ -81,6 +81,7 @@ def from_draft(draft=ESTIMATION_EXAMPLES[1].draft, received: dict | None = None)
         answers=(),
         detail_level=DetailLevel.MEDIUM,
         output_format=OutputFormat.PHASES_TABLE,
+        prompt_version="v1",
         **_,
     ):
         changes = with_answers(scope_changes, answers)
@@ -90,12 +91,14 @@ def from_draft(draft=ESTIMATION_EXAMPLES[1].draft, received: dict | None = None)
                 scope_changes=changes,
                 detail_level=detail_level,
                 output_format=output_format,
+                prompt_version=prompt_version,
             )
         call = CallUsage("claude-haiku-5-5", 1_656, 20_515, 0, 9_759, 44_466, label="Plan")
         return estimate_from_draft(
             DraftResult(draft, "anthropic", (call,), changes),
             detail_level=detail_level,
             output_format=output_format,
+            prompt_version=prompt_version,
         )
 
     return estimator
@@ -524,7 +527,9 @@ def test_estimate_endpoint_renders_jinja_prompts_with_preferences_and_logs_witho
     assert "Formato preferido (`narrative`)" in system_text
     assert "Formato preferido (`phases_table`)" not in system_text
     assert "Nivel detallado: en `assumptions` lista explícitamente las asunciones aplicables por etapa" in system_text
-    assert f"<transcripcion>\n{secret_transcription}\n</transcripcion>" in user_message
+    expected_transcription = secret_transcription.replace("marta@canteras.example", "[EMAIL_REDACTADO]")
+    assert "marta@canteras.example" not in user_message
+    assert f"<transcripcion>\n{expected_transcription}\n</transcripcion>" in user_message
 
     rendered_logs = [
         getattr(record, "fields", {})
@@ -542,3 +547,29 @@ def test_estimate_endpoint_renders_jinja_prompts_with_preferences_and_logs_witho
         "Marta Quintero" not in str(fields) and "marta@canteras.example" not in str(fields)
         for fields in rendered_logs
     )
+
+
+def test_estimate_supports_prompt_version_v2_and_rejects_unknown_version(client, fake_anthropic):
+    messages = fake_anthropic(
+        model_response(text=SAMPLE.model_dump_json()),
+        model_response(text=PLAN.model_dump_json()),
+    )
+    estimation_id = ask(client)
+
+    bad = client.post(f"{ESTIMATE}?prompt_version=v99", json={"estimation_id": estimation_id})
+    assert bad.status_code == 422
+    assert "v99" in bad.json()["detail"]
+
+    bad_stream = client.post(f"{ESTIMATE}/stream?prompt_version=v99", json={"estimation_id": estimation_id})
+    assert bad_stream.status_code == 422
+
+    ok = client.post(
+        f"{ESTIMATE}?prompt_version=v2",
+        json={"estimation_id": estimation_id, "detail_level": "summary", "output_format": "line_items"},
+    )
+    assert ok.status_code == 200, ok.text
+    data = ok.json()
+    assert data["prompt_version"] == "v2"
+    system_text = messages.calls[-1]["system"][0]["text"]
+    assert "<scope>" in system_text
+    assert "Formato preferido (`line_items`)" in system_text

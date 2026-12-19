@@ -16,11 +16,12 @@ import re
 from uuid import uuid4
 
 import pytest
-from jinja2 import TemplateNotFound, UndefinedError
+from jinja2 import UndefinedError
 
 from app.context.examples import ESTIMATION_EXAMPLES
 from app.prompts.loader import (
     PROMPTS_DIR,
+    UnknownPromptVersionError,
     _env,
     render_estimation_prompt,
     render_inventory_prompt,
@@ -193,8 +194,8 @@ def test_invalid_prompt_version_is_rejected(bad_version):
         )
 
 
-def test_missing_prompt_version_raises_template_not_found():
-    with pytest.raises(TemplateNotFound):
+def test_missing_prompt_version_raises_unknown_prompt_version_error():
+    with pytest.raises(UnknownPromptVersionError):
         render_estimation_prompt(
             _request(),
             version="v99",
@@ -208,7 +209,7 @@ def test_no_arithmetic_expressions_inside_jinja_templates():
     interpolation = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
     arithmetic = re.compile(r"[+\-*/%]")
     templates = list(PROMPTS_DIR.rglob("*.j2"))
-    assert len(templates) == 7
+    assert len(templates) == 10
     for path in templates:
         for expr in interpolation.findall(path.read_text(encoding="utf-8")):
             assert not arithmetic.search(expr), f"aritmética prohibida en {path.name}: {expr!r}"

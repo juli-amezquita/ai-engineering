@@ -14,9 +14,9 @@ from app.schemas.draft import Expense, Phase, ValueProposition
 
 
 class WorkAssignment(BaseModel):
-    item: int = Field(description="Número de la partida de trabajo, tal como aparece en el inventario")
-    first_phase: int = Field(description="Primera etapa en la que se trabaja en la partida (1 = la primera)")
-    last_phase: int = Field(description="Última etapa en la que se trabaja en la partida")
+    item: int = Field(ge=1, le=200, description="Número de la partida de trabajo, tal como aparece en el inventario")
+    first_phase: int = Field(ge=1, le=100, description="Primera etapa en la que se trabaja en la partida (1 = la primera)")
+    last_phase: int = Field(ge=1, le=100, description="Última etapa en la que se trabaja en la partida")
 
 
 class PlanDraft(BaseModel):

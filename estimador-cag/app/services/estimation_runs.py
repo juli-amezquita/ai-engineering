@@ -39,6 +39,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.logging_config import log_event
 from app.schemas.estimation import (
+    DEFAULT_PROMPT_VERSION,
     DetailLevel,
     EstimateResponse,
     EstimationDetail,
@@ -59,6 +60,12 @@ from app.services.documents import (
     review_from,
 )
 from app.services.estimation_service import EstimationResult, ScopeReview, estimate, review_scope
+from app.services.guardrails import (
+    DEFAULT_PII_MODE,
+    PiiGuardrailMode,
+    guard_input,
+    guard_optional_input,
+)
 from app.services.inventory_service import InventoryResult
 from app.services.progress import EventCallback
 from app.services.repository_port import EstimationRecord, EstimationRepository, Status
@@ -103,6 +110,7 @@ class EstimationRuns:
     reviewer: Reviewer = review_scope
     estimator: Estimator = estimate
     retention_days: int = DEFAULT_RETENTION_DAYS
+    pii_mode: PiiGuardrailMode = DEFAULT_PII_MODE
     clock: Callable[[], datetime] = field(default=_now)
 
     async def ask(
@@ -113,6 +121,8 @@ class EstimationRuns:
         on_event: EventCallback | None = None,
     ) -> QuestionsResponse:
         """La revisión del alcance, guardada como una estimación `revisada`."""
+        transcription = guard_input(transcription, field="transcription", pii_mode=self.pii_mode)
+        scope_changes = guard_optional_input(scope_changes, field="scope_changes", pii_mode=self.pii_mode)
         await self.purge()
         with estimation_scope(new_estimation_id()) as estimation_id:
             try:
@@ -145,14 +155,28 @@ class EstimationRuns:
         *,
         detail_level: DetailLevel = DetailLevel.MEDIUM,
         output_format: OutputFormat = OutputFormat.PHASES_TABLE,
+        prompt_version: str = DEFAULT_PROMPT_VERSION,
     ) -> EstimateResponse:
         """Estima con las respuestas. Sirve para una `revisada` y también para una `fallida`."""
         record = await self.claim(estimation_id, answers)
-        return await self.run(record, on_event, detail_level=detail_level, output_format=output_format)
+        return await self.run(
+            record,
+            on_event,
+            detail_level=detail_level,
+            output_format=output_format,
+            prompt_version=prompt_version,
+        )
 
     async def claim(self, estimation_id: str, answers: Sequence[ScopeAnswer] = ()) -> EstimationRecord:
         """Toma una estimación `revisada` o `fallida` para estimarla con estas respuestas."""
-        documents = [answer_document(answer) for answer in answers]
+        clean_answers = [
+            ScopeAnswer(
+                guard_input(answer.question, field="answer_question", pii_mode=self.pii_mode),
+                guard_input(answer.answer, field="answer", pii_mode=self.pii_mode),
+            )
+            for answer in answers
+        ]
+        documents = [answer_document(answer) for answer in clean_answers]
         return await self._claim(estimation_id, (Status.REVIEWED, Status.FAILED), answers=documents)
 
     async def retry(self, estimation_id: str) -> EstimateResponse:
@@ -210,6 +234,7 @@ class EstimationRuns:
         *,
         detail_level: DetailLevel = DetailLevel.MEDIUM,
         output_format: OutputFormat = OutputFormat.PHASES_TABLE,
+        prompt_version: str = DEFAULT_PROMPT_VERSION,
     ) -> EstimateResponse:
         """Estima una estimación ya tomada con `claim` y guarda lo que pase."""
         saved = inventory_from(record.inventory) if record.inventory is not None else None
@@ -233,6 +258,7 @@ class EstimationRuns:
                     on_event=on_event,
                     detail_level=detail_level,
                     output_format=output_format,
+                    prompt_version=prompt_version,
                 )
             except Exception as error:
                 # Lo que cobró el proveedor por respuestas que llegaron y no sirvieron (llm_port.LLMError)

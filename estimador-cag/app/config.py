@@ -33,6 +33,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 Provider = Literal["anthropic", "google"]
+PiiGuardrailMode = Literal["redact", "log_only", "block"]
 PROVIDER_PREFIXES: dict[str, Provider] = {"claude-": "anthropic", "gemini-": "google"}
 KEY_NAMES: dict[Provider, str] = {"anthropic": "ANTHROPIC_API_KEY", "google": "GEMINI_API_KEY"}
 NO_FALLBACK = "none"
@@ -80,6 +81,9 @@ class Settings(BaseSettings):
     # primera estimación. Las 24 horas son las que propone la lectura 6 para el estimador.
     RESPONSE_CACHE: bool = False
     RESPONSE_CACHE_TTL_HOURS: float = Field(default=24, gt=0)
+
+    # Guardrails locales de entrada: política para PII (redactar localmente por defecto)
+    PII_GUARDRAIL_MODE: PiiGuardrailMode = "redact"
 
     # Aplicación
     APP_ENV: Literal["development", "staging", "production"] = "development"

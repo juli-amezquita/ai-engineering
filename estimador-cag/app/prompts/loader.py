@@ -74,10 +74,41 @@ class ReferenceProjectView:
     plan_json: str
 
 
+class UnknownPromptVersionError(ValueError):
+    """La versión de prompt no cumple `v<N>` o no existe en `app/prompts/`."""
+
+
 def validate_version(version: str) -> str:
     """Asegura que la versión siga la convención `v1`, `v2`, ... y evita rutas fuera de `app/prompts/`."""
     if not _VERSION_RE.match(version):
-        raise ValueError(f"Versión de prompt inválida: {version!r}. Usa el formato 'v1', 'v2', etc.")
+        raise UnknownPromptVersionError(
+            f"Versión de prompt inválida: {version!r}. Usa el formato 'v1', 'v2', etc."
+        )
+    return version
+
+
+def available_versions(prompt_name: str = "estimation") -> tuple[str, ...]:
+    """Versiones disponibles en disco para `prompt_name`, ordenadas numéricamente."""
+    base = PROMPTS_DIR / prompt_name
+    if not base.is_dir():
+        return ()
+    versions = [
+        entry.name
+        for entry in base.iterdir()
+        if entry.is_dir() and _VERSION_RE.match(entry.name) and (entry / "system.j2").is_file()
+    ]
+    return tuple(sorted(versions, key=lambda item: int(item[1:])))
+
+
+def ensure_prompt_version(prompt_name: str, version: str) -> str:
+    """Valida el formato de `version` y comprueba que exista en `app/prompts/<prompt_name>/`."""
+    validate_version(version)
+    known = available_versions(prompt_name)
+    if version not in known:
+        options = ", ".join(known) if known else "ninguna"
+        raise UnknownPromptVersionError(
+            f"No existe la versión de prompt {version!r} para '{prompt_name}'. Versiones disponibles: {options}."
+        )
     return version
 
 
@@ -113,7 +144,7 @@ def render_reference_example(
     version: str = DEFAULT_PROMPT_VERSION,
 ) -> str:
     """Renderiza un bloque `<example>` individual desde `examples.j2` (para `GET /api/v1/context`)."""
-    validate_version(version)
+    ensure_prompt_version("estimation", version)
     template = _env.get_template(f"estimation/{version}/examples.j2")
     rendered = template.render(reference_projects=(build_reference_view(index, example),)).strip()
     return rendered.removeprefix("<reference_projects>\n").removesuffix("\n</reference_projects>").strip()
@@ -158,7 +189,7 @@ def render_estimation_system(
     examples: Sequence[ReferenceEstimation] = ESTIMATION_EXAMPLES,
 ) -> str:
     """Renderiza solo el system prompt del plan de estimación."""
-    validate_version(version)
+    ensure_prompt_version("estimation", version)
     template = _env.get_template(f"estimation/{version}/system.j2")
     return template.render(
         reference_projects=build_reference_views(examples),
@@ -186,7 +217,7 @@ def render_estimation_prompt(
     Acepta un `EstimateRequest` (como pide el contrato de la API) y/o overrides explícitos de
     `detail_level` y `output_format`. Emite `prompt.rendered` con versión y huella sin datos sensibles.
     """
-    validate_version(version)
+    ensure_prompt_version("estimation", version)
     resolved_detail = detail_level or (request.detail_level if request is not None else DetailLevel.MEDIUM)
     resolved_format = output_format or (request.output_format if request is not None else OutputFormat.PHASES_TABLE)
     system = render_estimation_system(
@@ -212,7 +243,7 @@ def render_estimation_prompt(
 
 def render_inventory_system(version: str = DEFAULT_PROMPT_VERSION) -> str:
     """Renderiza solo el system prompt del inventario de alcance."""
-    validate_version(version)
+    ensure_prompt_version("inventory", version)
     platforms = "; ".join(f"{key} ({name})" for key, name in PLATFORM_NAMES.items())
     template = _env.get_template(f"inventory/{version}/system.j2")
     return template.render(
@@ -230,7 +261,7 @@ def render_inventory_prompt(
     version: str = DEFAULT_PROMPT_VERSION,
 ) -> tuple[str, str]:
     """Renderiza `(system, user)` para el inventario de alcance desde `app/prompts/inventory/<version>/`."""
-    validate_version(version)
+    ensure_prompt_version("inventory", version)
     system = render_inventory_system(version=version)
     user_template = _env.get_template(f"inventory/{version}/user.j2")
     user = user_template.render(transcription=transcription, scope_changes=scope_changes).strip()
@@ -246,7 +277,7 @@ def render_inventory_prompt(
 
 def render_missing_hours_system(version: str = DEFAULT_PROMPT_VERSION) -> str:
     """Renderiza solo el system prompt de la llamada que completa horas faltantes."""
-    validate_version(version)
+    ensure_prompt_version("missing_hours", version)
     sizes = "; ".join(f"{size}: {text}" for size, text in SIZE_CRITERIA.items())
     template = _env.get_template(f"missing_hours/{version}/system.j2")
     return template.render(roles=", ".join(ROLES), sizes=sizes).strip()
@@ -258,7 +289,7 @@ def render_missing_hours_prompt(
     version: str = DEFAULT_PROMPT_VERSION,
 ) -> tuple[str, str]:
     """Renderiza `(system, user)` para completar horas faltantes desde `app/prompts/missing_hours/<version>/`."""
-    validate_version(version)
+    ensure_prompt_version("missing_hours", version)
     system = render_missing_hours_system(version=version)
     user_template = _env.get_template(f"missing_hours/{version}/user.j2")
     user = user_template.render(base_message=base_message, missing_text=missing_text).strip()

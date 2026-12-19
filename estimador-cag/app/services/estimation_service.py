@@ -38,6 +38,13 @@ from app.schemas.estimation import DEFAULT_PROMPT_VERSION, DetailLevel, OutputFo
 
 from app.services.catalog_hours import InventoryHours, inventory_hours
 from app.services.formatting import number
+from app.services.guardrails import (
+    DEFAULT_PII_MODE,
+    PiiGuardrailMode,
+    filter_output_pii,
+    guard_input,
+    guard_optional_input,
+)
 from app.services.inventory_service import InventoryResult, generate_inventory
 from app.services.llm_service import DraftResult, model_warnings
 from app.services.plan_service import ensure_software, generate_draft_from_inventory
@@ -86,12 +93,18 @@ class ScopeReview:
 
 
 async def review_scope(
-    transcription: str, scope_changes: str | None = None, on_event: EventCallback | None = None
+    transcription: str,
+    scope_changes: str | None = None,
+    on_event: EventCallback | None = None,
+    *,
+    pii_mode: PiiGuardrailMode = DEFAULT_PII_MODE,
 ) -> ScopeReview:
     """Solo el inventario, para preguntar antes de estimar. Si no es software, se detiene aquí."""
     with estimation_scope() as estimation_id:
         log_event(logger, "estimation.review.started")
         try:
+            transcription = guard_input(transcription, field="transcription", pii_mode=pii_mode)
+            scope_changes = guard_optional_input(scope_changes, field="scope_changes", pii_mode=pii_mode)
             inventory_result = await generate_inventory(transcription, scope_changes, on_event)
             ensure_software(inventory_result.inventory)
         except Exception as error:
@@ -112,6 +125,7 @@ def estimate_from_draft(
     detail_level: DetailLevel = DetailLevel.MEDIUM,
     output_format: OutputFormat = OutputFormat.PHASES_TABLE,
     prompt_version: str = DEFAULT_PROMPT_VERSION,
+    pii_mode: PiiGuardrailMode = DEFAULT_PII_MODE,
 ) -> EstimationResult:
     """La parte determinista: se puede probar sin llamar al modelo."""
     deadline = llm.inventory.deadline_weeks if llm.inventory is not None else None
@@ -120,10 +134,13 @@ def estimate_from_draft(
     warnings = [*warnings, *model_warnings(llm.calls)]  # si respondió el respaldo u otro modelo
     pricing = price_project(build_plan(llm.draft, deadline_weeks=deadline), breakdown=hours, scope_warnings=warnings)
     return EstimationResult(
-        internal_report=build_internal_report(
-            pricing, scope_changes=llm.scope_changes, inventory=llm.inventory, breakdown=hours
+        internal_report=filter_output_pii(
+            build_internal_report(
+                pricing, scope_changes=llm.scope_changes, inventory=llm.inventory, breakdown=hours
+            ),
+            document="internal_report",
         ),
-        client_proposal=build_client_proposal(pricing),
+        client_proposal=filter_output_pii(build_client_proposal(pricing), document="client_proposal"),
         pricing=pricing,
         llm=llm,
         hours=hours,
@@ -147,6 +164,7 @@ async def estimate(
     detail_level: DetailLevel = DetailLevel.MEDIUM,
     output_format: OutputFormat = OutputFormat.PHASES_TABLE,
     prompt_version: str = DEFAULT_PROMPT_VERSION,
+    pii_mode: PiiGuardrailMode = DEFAULT_PII_MODE,
 ) -> EstimationResult:
     """La estimación completa. `scope_changes` son los cambios de alcance de la consultora.
 
@@ -169,12 +187,21 @@ async def estimate(
             prompt_version=prompt_version,
         )
         try:
+            transcription = guard_input(transcription, field="transcription", pii_mode=pii_mode)
+            scope_changes = guard_optional_input(scope_changes, field="scope_changes", pii_mode=pii_mode)
+            clean_answers = tuple(
+                ScopeAnswer(
+                    guard_input(answer.question, field="answer_question", pii_mode=pii_mode),
+                    guard_input(answer.answer, field="answer", pii_mode=pii_mode),
+                )
+                for answer in answers
+            )
             result = await _estimate(
                 transcription,
                 scope_changes,
                 on_event,
                 review,
-                answers,
+                clean_answers,
                 inventory,
                 on_inventory,
                 detail_level,
@@ -229,7 +256,7 @@ async def _estimate(
     else:
         if inventory is None or inventory.scope_changes != changes:
             inventory = await generate_inventory(
-                transcription, changes, on_event, ANSWERED_INVENTORY, prompt_version=prompt_version
+                transcription, changes, on_event, ANSWERED_INVENTORY, prompt_version=DEFAULT_PROMPT_VERSION
             )
             if on_inventory is not None:
                 await on_inventory(inventory)

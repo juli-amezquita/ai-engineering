@@ -58,8 +58,10 @@ from pydantic import BaseModel
 
 from app.config import get_settings
 from app.logging_config import log_event
+from app.prompts.loader import UnknownPromptVersionError, ensure_prompt_version
 from app.schemas.context import ContextResponse
 from app.schemas.estimation import (
+    DEFAULT_PROMPT_VERSION,
     DetailLevel,
     ErrorResponse,
     EstimateRequest,
@@ -80,6 +82,7 @@ from app.services.estimation_runs import (
     Reviewer,
 )
 from app.services.estimation_service import estimate, review_scope
+from app.services.guardrails import GuardrailViolation, guard_input, guard_optional_input
 from app.services.llm_service import (
     EstimationError,
     ProviderAuthError,
@@ -116,8 +119,14 @@ def get_runs(
     estimator: Annotated[Estimator, Depends(get_estimator)],
 ) -> EstimationRuns:
     """El historial, con el repositorio que abrió main.py al arrancar."""
-    retention_days = get_settings().RETENTION_DAYS
-    return EstimationRuns(request.app.state.repository, reviewer, estimator, retention_days=retention_days)
+    settings = get_settings()
+    return EstimationRuns(
+        request.app.state.repository,
+        reviewer,
+        estimator,
+        retention_days=settings.RETENTION_DAYS,
+        pii_mode=settings.PII_GUARDRAIL_MODE,
+    )
 
 
 Runs = Annotated[EstimationRuns, Depends(get_runs)]
@@ -130,12 +139,19 @@ def _error(status_code: int, detail: str) -> HTTPException:
 NOT_FOUND = {404: {"model": ErrorResponse, "description": "No existe la estimación, o ya se borró"}}
 CONFLICT = {409: {"model": ErrorResponse, "description": "La estimación no está en un estado que lo permita"}}
 RESPONSES: dict[int | str, dict] = {
-    422: {"model": ErrorResponse, "description": "Transcripción inválida o que no es un proyecto"},
+    400: {"model": ErrorResponse, "description": "Entrada bloqueada por guardrail (inyección o PII)"},
+    422: {"model": ErrorResponse, "description": "Transcripción inválida, versión desconocida o no es software"},
     500: {"model": ErrorResponse, "description": "Error de configuración del servidor"},
     502: {"model": ErrorResponse, "description": "El modelo devolvió algo que no sirve"},
     503: {"model": ErrorResponse, "description": "El proveedor del LLM no está disponible"},
     504: {"model": ErrorResponse, "description": "El proveedor del LLM tardó demasiado"},
 }
+
+
+PromptVersionQuery = Annotated[
+    str,
+    Query(description="Versión de la plantilla del prompt de estimación (por ejemplo `v1` o `v2`)"),
+]
 
 
 @router.post(
@@ -152,7 +168,15 @@ RESPONSES: dict[int | str, dict] = {
     ),
     responses={**RESPONSES, **NOT_FOUND, **CONFLICT},
 )
-async def create_estimate(request: EstimateRequest, runs: Runs) -> EstimateResponse:
+async def create_estimate(
+    request: EstimateRequest,
+    runs: Runs,
+    prompt_version: PromptVersionQuery = DEFAULT_PROMPT_VERSION,
+) -> EstimateResponse:
+    try:
+        ensure_prompt_version("estimation", prompt_version)
+    except UnknownPromptVersionError as error:
+        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     answers = [ScopeAnswer(answer.question, answer.answer) for answer in request.answers]
     return await _run(
         runs.estimate(
@@ -160,6 +184,7 @@ async def create_estimate(request: EstimateRequest, runs: Runs) -> EstimateRespo
             answers,
             detail_level=request.detail_level,
             output_format=request.output_format,
+            prompt_version=prompt_version,
         )
     )
 
@@ -245,12 +270,18 @@ async def _run(call: Awaitable[T]) -> T:
 
 def _http_error(error: Exception) -> HTTPException | None:
     """El código HTTP y el mensaje de un fallo del servicio; None si es inesperado."""
+    if isinstance(error, GuardrailViolation):
+        return _error(status.HTTP_400_BAD_REQUEST, f"[{error.reason}] {error.message}")
     if isinstance(error, EstimationNotFoundError):
         return _error(status.HTTP_404_NOT_FOUND, str(error))
     if isinstance(error, EstimationConflictError):
         return _error(status.HTTP_409_CONFLICT, str(error))
-    if isinstance(error, NotASoftwareProjectError):
-        detail = f"La transcripción no describe un proyecto de software: {error}"
+    if isinstance(error, (NotASoftwareProjectError, UnknownPromptVersionError)):
+        detail = (
+            str(error)
+            if isinstance(error, UnknownPromptVersionError)
+            else f"La transcripción no describe un proyecto de software: {error}"
+        )
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, detail)
     if isinstance(error, (EstimationError, InvalidDraftError)):
         logger.warning("Respuesta del modelo inservible: %s", error)
@@ -325,28 +356,48 @@ STREAM_DESCRIPTION = (
 )
 
 
+def guarded_questions(request: QuestionsRequest, runs: Runs) -> tuple[str, str | None, str | None]:
+    """Ejecuta los guardrails de entrada antes de abrir el stream, devolviendo 400 HTTP si bloquea."""
+    try:
+        transcription = guard_input(request.transcription, field="transcription", pii_mode=runs.pii_mode)
+        scope_changes = guard_optional_input(request.scope_changes, field="scope_changes", pii_mode=runs.pii_mode)
+    except GuardrailViolation as error:
+        raise _error(status.HTTP_400_BAD_REQUEST, f"[{error.reason}] {error.message}") from error
+    return transcription, scope_changes, request.name
+
+
 @router.post(
     "/estimate/questions/stream",
     response_class=EventSourceResponse,
     summary="Las preguntas antes de estimar, con el avance en streaming",
     description="Lo mismo que POST /api/v1/estimate/questions." + STREAM_DESCRIPTION,
-    responses={422: RESPONSES[422]},
+    responses={400: RESPONSES[400], 422: RESPONSES[422]},
 )
-async def stream_questions(request: QuestionsRequest, runs: Runs) -> AsyncIterator[ServerSentEvent]:
+async def stream_questions(
+    clean: Annotated[tuple[str, str | None, str | None], Depends(guarded_questions)], runs: Runs
+) -> AsyncIterator[ServerSentEvent]:
+    transcription, scope_changes, name = clean
+
     async def work(on_event: EventCallback) -> QuestionsResponse:
-        return await runs.ask(request.transcription, request.scope_changes, request.name, on_event)
+        return await runs.ask(transcription, scope_changes, name, on_event)
 
     async for event in _stream(work):
         yield event
 
 
 async def claimed(
-    request: EstimateRequest, runs: Runs
-) -> tuple[EstimationRecord, DetailLevel, OutputFormat]:
-    """Toma la estimación antes de abrir el stream, para responder 404 o 409 como código HTTP."""
+    request: EstimateRequest,
+    runs: Runs,
+    prompt_version: PromptVersionQuery = DEFAULT_PROMPT_VERSION,
+) -> tuple[EstimationRecord, DetailLevel, OutputFormat, str]:
+    """Valida la versión y toma la estimación antes de abrir el stream (422, 404 o 409 HTTP)."""
+    try:
+        ensure_prompt_version("estimation", prompt_version)
+    except UnknownPromptVersionError as error:
+        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     answers = [ScopeAnswer(answer.question, answer.answer) for answer in request.answers]
     record = await _run(runs.claim(str(request.estimation_id), answers))
-    return record, request.detail_level, request.output_format
+    return record, request.detail_level, request.output_format, prompt_version
 
 
 @router.post(
@@ -357,12 +408,18 @@ async def claimed(
     responses={422: RESPONSES[422], **NOT_FOUND, **CONFLICT},
 )
 async def stream_estimate(
-    taken: Annotated[tuple[EstimationRecord, DetailLevel, OutputFormat], Depends(claimed)], runs: Runs
+    taken: Annotated[tuple[EstimationRecord, DetailLevel, OutputFormat, str], Depends(claimed)], runs: Runs
 ) -> AsyncIterator[ServerSentEvent]:
-    record, detail_level, output_format = taken
+    record, detail_level, output_format, prompt_version = taken
 
     async def work(on_event: EventCallback) -> EstimateResponse:
-        return await runs.run(record, on_event, detail_level=detail_level, output_format=output_format)
+        return await runs.run(
+            record,
+            on_event,
+            detail_level=detail_level,
+            output_format=output_format,
+            prompt_version=prompt_version,
+        )
 
     async for event in _stream(work):
         yield event

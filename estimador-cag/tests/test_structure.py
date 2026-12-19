@@ -45,11 +45,15 @@ REQUIRED = [
     "docker-compose.yml",
     "docker/postgres-init/01-test-database.sql",
     "app/services/prompt_builder.py",
+    "app/services/guardrails.py",
     "app/prompts/__init__.py",
     "app/prompts/loader.py",
     "app/prompts/estimation/v1/system.j2",
     "app/prompts/estimation/v1/user.j2",
     "app/prompts/estimation/v1/examples.j2",
+    "app/prompts/estimation/v2/system.j2",
+    "app/prompts/estimation/v2/user.j2",
+    "app/prompts/estimation/v2/examples.j2",
     "app/prompts/inventory/v1/system.j2",
     "app/prompts/inventory/v1/user.j2",
     "app/prompts/missing_hours/v1/system.j2",
@@ -64,7 +68,7 @@ ENV_VARIABLES = [
     "LLM_MODEL", "LLM_FALLBACK_MODEL", "LLM_TIMEOUT_SECONDS", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
     "USE_VERTEX_AI", "GCP_PROJECT_ID", "GCP_LOCATION", "APP_ENV", "LOG_LEVEL",
     "DATABASE_URL", "RETENTION_DAYS", "TEST_DATABASE_URL", "RESPONSE_CACHE", "RESPONSE_CACHE_TTL_HOURS",
-    "ESTIMATOR_API_URL",
+    "PII_GUARDRAIL_MODE", "ESTIMATOR_API_URL",
 ]
 
 

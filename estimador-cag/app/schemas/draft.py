@@ -17,12 +17,16 @@ RoleName = Literal[tuple(ROLES)]  # type: ignore[valid-type]  # los 13 perfiles 
 
 class RoleHours(BaseModel):
     role: RoleName = Field(description="Perfil del equipo")
-    hours: int = Field(description="Horas base de este perfil en la tarea, sin imprevistos: el sistema suma el 10 %")
+    hours: int = Field(
+        ge=0,
+        le=5_000,
+        description="Horas base de este perfil en la tarea, sin imprevistos: el sistema suma el 10 %",
+    )
 
 
 class Phase(BaseModel):
     name: str = Field(description="Nombre corto de la etapa, por ejemplo 'Descubrimiento y diseño'")
-    weeks: int = Field(description="Semanas que dura la etapa")
+    weeks: int = Field(ge=1, le=260, description="Semanas que dura la etapa")
     deliverables: list[str] = Field(description="Lo que el cliente recibe al terminar la etapa, una frase por entregable")
 
 
@@ -35,9 +39,9 @@ class Task(BaseModel):
 
 class Expense(BaseModel):
     description: str = Field(description="Gasto reembolsable, que se factura al cliente a coste")
-    quantity: float = Field(description="Cantidad, por ejemplo 720 millas o 4 meses")
+    quantity: float = Field(ge=0, le=1_000_000, description="Cantidad, por ejemplo 720 millas o 4 meses")
     unit: str = Field(description="Unidad de la cantidad, por ejemplo 'millas', 'meses' o 'global'")
-    unit_cost_usd: float = Field(description="Costo de cada unidad, en USD")
+    unit_cost_usd: float = Field(ge=0, le=1_000_000, description="Costo de cada unidad, en USD")
 
 
 class ValueProposition(BaseModel):

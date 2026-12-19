@@ -86,7 +86,7 @@ async def generate_draft_from_inventory(
     notify = on_event or (lambda event: None)
     if inventory_result is None:
         inventory_result = await generate_inventory(
-            transcription, scope_changes, on_event, prompt_version=prompt_version
+            transcription, scope_changes, on_event, prompt_version=DEFAULT_PROMPT_VERSION
         )
     inventory = inventory_result.inventory
     ensure_software(inventory)

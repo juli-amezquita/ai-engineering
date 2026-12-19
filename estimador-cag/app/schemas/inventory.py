@@ -51,7 +51,9 @@ class Requirement(BaseModel):
     )
     size: Literal["S", "M", "L"] = Field(description="Tamaño del componente según sus criterios")
     quantity: int = Field(
-        description="Cuántas unidades del componente, por ejemplo 2 integraciones; normalmente 1"
+        ge=1,
+        le=100,
+        description="Cuántas unidades del componente, por ejemplo 2 integraciones; normalmente 1",
     )
     size_reason: str = Field(description="Por qué ese tamaño, con el criterio que se cumple")
     custom_hours: list[RoleHours] = Field(
@@ -74,7 +76,11 @@ class OpenQuestion(BaseModel):
 class Deadline(BaseModel):
     """El plazo que pidió el cliente, tal como lo dijo. Python lo pasa a semanas."""
 
-    amount: int = Field(description="La cantidad que dijo el cliente, por ejemplo 4 en 'en unos cuatro meses'")
+    amount: int = Field(
+        ge=1,
+        le=260,
+        description="La cantidad que dijo el cliente, por ejemplo 4 en 'en unos cuatro meses'",
+    )
     unit: Literal["semanas", "meses"] = Field(description="La unidad que dijo el cliente")
     evidence: str = Field(description="Frase literal y breve de la transcripción que lo respalda")
 
