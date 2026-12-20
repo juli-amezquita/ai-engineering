@@ -1,7 +1,7 @@
 """Tests unitarios del actualizador híbrido de `ProjectMetadata` y render condicional (Parte 2)."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from app.context.examples import ESTIMATION_EXAMPLES
 from app.prompts.loader import (
@@ -14,7 +14,7 @@ from app.schemas.estimation import DetailLevel, OutputFormat
 from app.schemas.inventory import Deadline, Requirement, ScopeInventory
 from app.schemas.sessions import ProjectMetadata
 from app.services.attachments import ExtractedAttachment
-from app.services.llm_port import CallUsage, ProviderUnavailableError, T, TextCallback
+from app.services.llm_port import CallUsage, ChatTurn, ProviderUnavailableError, T, TextCallback
 from app.services.metadata_updater import (
     extract_pipeline_metadata,
     reconcile_metadata,
@@ -46,6 +46,7 @@ class FakeMetadataLLM:
         label: str,
         on_text: TextCallback | None = None,
         prompt_version: str = "",
+        history: Sequence[ChatTurn] = (),
     ) -> tuple[T, CallUsage]:
         self.calls.append((system_prompt, user_message))
         if isinstance(self.response, Exception):

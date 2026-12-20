@@ -55,7 +55,8 @@ def isolated_settings(monkeypatch):
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("LOG_LEVEL", "INFO")
     for name in ("GEMINI_API_KEY", "LLM_FALLBACK_MODEL", "USE_VERTEX_AI", "GCP_PROJECT_ID", "GCP_LOCATION",
-                 "DATABASE_URL", "RETENTION_DAYS", "RESPONSE_CACHE", "RESPONSE_CACHE_TTL_HOURS"):
+                 "DATABASE_URL", "RETENTION_DAYS", "RESPONSE_CACHE", "RESPONSE_CACHE_TTL_HOURS",
+                 "PII_GUARDRAIL_MODE", "SESSION_MAX_TURNS", "SESSION_TTL_HOURS"):
         monkeypatch.delenv(name, raising=False)
     get_settings.cache_clear()
     REAL_GET_LLM.cache_clear()

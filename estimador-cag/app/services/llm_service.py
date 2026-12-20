@@ -32,6 +32,7 @@ from app.schemas.draft import EstimationDraft
 from app.schemas.inventory import ScopeInventory
 from app.services.llm_port import (
     CallUsage,
+    ChatTurn,
     EstimationError,
     LLMError,
     ProviderAuthError,
@@ -48,6 +49,7 @@ from app.services.response_cache import with_response_cache
 
 __all__ = [
     "CallUsage",
+    "ChatTurn",
     "DraftResult",
     "EstimationError",
     "LLMError",
@@ -132,16 +134,22 @@ async def call_structured(
     on_text: TextCallback | None = None,
     *,
     prompt_version: str = "",
+    history: Sequence[ChatTurn] = (),
 ) -> tuple[T, CallUsage]:
     """Una llamada con respuesta estructurada: el system prompt va en caché y la respuesta se valida.
 
-    La usan el borrador, el inventario, las horas que faltan y el plan. `label` nombra la llamada en
-    el log y en las métricas, y `prompt_version` dice qué versión del system prompt usa. Los
-    reintentos, el respaldo y el log de cada llamada los hace el adaptador; la caché de respuestas,
-    si está encendida, va delante.
+    La usan el borrador, el inventario, las horas que faltan, el plan y las sesiones multi-turno.
+    `label` nombra la llamada en el log y en las métricas, `prompt_version` dice qué versión del
+    system prompt usa y `history` aporta los turnos en ventana de una sesión conversacional.
     """
     return await with_response_cache(get_llm()).call(
-        system_prompt, user_message, schema, label=label, on_text=on_text, prompt_version=prompt_version
+        system_prompt,
+        user_message,
+        schema,
+        label=label,
+        on_text=on_text,
+        prompt_version=prompt_version,
+        history=history,
     )
 
 

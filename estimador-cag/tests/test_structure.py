@@ -22,6 +22,7 @@ REQUIRED = [
     "app/logging_config.py",
     "app/routers/__init__.py",
     "app/routers/estimations.py",
+    "app/routers/sessions.py",
     "app/services/__init__.py",
     "app/services/llm_service.py",
     "app/services/llm_port.py",
@@ -66,6 +67,7 @@ REQUIRED = [
     "app/schemas/estimation.py",
     "app/schemas/sessions.py",
     "app/services/sessions.py",
+    "app/services/session_service.py",
     "app/services/attachments.py",
     "app/services/metadata_updater.py",
 ]

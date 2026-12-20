@@ -95,6 +95,7 @@ from app.config import Provider, Settings, provider_of
 from app.logging_config import log_event
 from app.services.llm_port import (
     CallUsage,
+    ChatTurn,
     EstimationError,
     InvalidOutputError,
     LLMError,
@@ -281,16 +282,16 @@ class PydanticAILLM:
         label: str,
         on_text: TextCallback | None = None,
         prompt_version: str = "",
+        history: Sequence[ChatTurn] = (),
     ) -> tuple[T, CallUsage]:
         start = time.perf_counter()
         trace = _Trace(label, uuid.uuid4().hex[:12], prompt_version, fingerprint(system_prompt))
         log_event(
             logger, "llm.call.started", **trace.fields(), schema=schema.__name__,
             models=[candidate.model_name for candidate in self.candidates],
+            history_messages=len(history),
         )
-        messages: list[ModelMessage] = [
-            ModelRequest(parts=[SystemPromptPart(system_prompt), UserPromptPart(user_message)])
-        ]
+        messages = _build_messages(system_prompt, user_message, history)
         parameters = request_parameters(schema)
         fallback_reason: str | None = None
         discarded_cost = 0.0
@@ -461,6 +462,37 @@ class _Trace:
             "prompt_version": self.prompt_version,
             "prompt_hash": self.prompt_hash,
         }
+
+
+def _build_messages(
+    system_prompt: str,
+    user_message: str,
+    history: Sequence[ChatTurn],
+) -> list[ModelMessage]:
+    """Convierte `(system_prompt, history, user_message)` en la secuencia de mensajes de PydanticAI."""
+    if not history:
+        return [ModelRequest(parts=[SystemPromptPart(system_prompt), UserPromptPart(user_message)])]
+
+    messages: list[ModelMessage] = []
+    system_attached = False
+    for turn in history:
+        if turn.role == "user":
+            if not system_attached:
+                messages.append(ModelRequest(parts=[SystemPromptPart(system_prompt), UserPromptPart(turn.content)]))
+                system_attached = True
+            else:
+                messages.append(ModelRequest(parts=[UserPromptPart(turn.content)]))
+        else:
+            if not system_attached:
+                messages.append(ModelRequest(parts=[SystemPromptPart(system_prompt)]))
+                system_attached = True
+            messages.append(ModelResponse(parts=[TextPart(turn.content)]))
+
+    if not system_attached:
+        messages.append(ModelRequest(parts=[SystemPromptPart(system_prompt), UserPromptPart(user_message)]))
+    else:
+        messages.append(ModelRequest(parts=[UserPromptPart(user_message)]))
+    return messages
 
 
 def _ms(start: float) -> int:

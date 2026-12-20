@@ -149,6 +149,7 @@ def test_swagger_and_routes(client):
         "/api/v1/estimate", "/api/v1/estimate/questions", "/api/v1/estimates",
         "/api/v1/estimates/{estimation_id}", "/api/v1/estimates/{estimation_id}/retry", "/health",
         "/api/v1/estimate/questions/stream", "/api/v1/estimate/stream", "/api/v1/context",
+        "/sessions", "/sessions/{session_id}", "/sessions/{session_id}/estimate",
     }
 
 

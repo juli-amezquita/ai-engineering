@@ -13,6 +13,7 @@ Con `on_event`, avisa el avance (app/services/progress.py): los requisitos a med
 los escribe y un resumen al terminar.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -24,9 +25,11 @@ from app.prompts.loader import (
 )
 from app.schemas.estimation import DEFAULT_PROMPT_VERSION
 from app.schemas.inventory import MissingHours, ScopeInventory
+from app.schemas.sessions import ProjectMetadata
+from app.services.attachments import ExtractedAttachment
 from app.services.catalog_hours import InventoryHours, inventory_hours, missing_hours
 from app.services.inventory_prompt import format_missing
-from app.services.llm_service import CallUsage, EstimationError, call_structured
+from app.services.llm_service import CallUsage, ChatTurn, EstimationError, call_structured
 from app.services.progress import (
     EventCallback,
     StepDone,
@@ -98,13 +101,20 @@ async def generate_inventory(
     label: str = "Inventario",
     *,
     prompt_version: str = DEFAULT_PROMPT_VERSION,
+    project_metadata: ProjectMetadata | None = None,
+    attached_documents: Sequence[ExtractedAttachment] = (),
+    history: Sequence[ChatTurn] = (),
 ) -> InventoryResult:
     """Pide al modelo el inventario de alcance y completa las horas que falten. `label` nombra la
     llamada en las métricas: el inventario que se repite con las respuestas lleva otro nombre."""
     notify = on_event or (lambda event: None)
     notify(StepStarted("inventario"))
     system_prompt, user_message = render_inventory_prompt(
-        transcription, scope_changes, version=prompt_version
+        transcription,
+        scope_changes,
+        version=prompt_version,
+        project_metadata=project_metadata,
+        attached_documents=attached_documents,
     )
     inventory, call = await call_structured(
         system_prompt,
@@ -113,6 +123,7 @@ async def generate_inventory(
         label,
         on_text=watch(requirements_so_far, on_event),
         prompt_version=f"inventario-{prompt_version}",
+        history=history,
     )
     if inventory.is_software_project:  # si no lo es, la estimación se detiene después
         notify(requirements_so_far(inventory.model_dump()))

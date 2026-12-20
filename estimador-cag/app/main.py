@@ -34,12 +34,13 @@ from app.adapters.postgres_repository import PostgresEstimationRepository
 from app.adapters.postgres_response_cache import PostgresResponseCache
 from app.config import Settings, get_settings
 from app.logging_config import configure_logging, log_event
-from app.routers import estimations
+from app.routers import estimations, sessions
 from app.schemas.health import HealthResponse
 from app.services.estimation_runs import EstimationRuns
 from app.services.repository_port import EstimationRepository
 from app.services.response_cache import use_response_cache
 from app.services.response_cache_port import ResponseCache
+from app.services.sessions import SessionStore
 
 APP_VERSION = "0.1.0"  # la de pyproject.toml
 
@@ -70,6 +71,7 @@ al final, el mismo resultado. Es lo que usa la interfaz de Streamlit.
 
 TAGS = [
     {"name": "Estimaciones", "description": "Estimación, valoración y presupuesto de un proyecto"},
+    {"name": "Sesiones", "description": "Sesiones conversacionales multi-turno con memoria y adjuntos"},
     {"name": "Contexto", "description": "Lo que recibe el modelo en cada estimación"},
     {"name": "Salud", "description": "Estado del servicio"},
 ]
@@ -99,6 +101,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_logging(settings.LOG_LEVEL)
     repository = await open_repository(settings)  # si PostgreSQL no responde, también
     app.state.repository = repository
+    app.state.session_store = SessionStore(
+        max_turns=settings.SESSION_MAX_TURNS,
+        ttl=settings.session_ttl,
+    )
     use_response_cache(await open_response_cache(settings, repository), settings.response_cache_ttl)
     log_event(
         logger, "app.started", environment=settings.APP_ENV, provider=settings.provider,
@@ -138,6 +144,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(estimations.router, prefix="/api/v1")
+app.include_router(sessions.router)
+app.include_router(sessions.router, prefix="/api/v1", include_in_schema=False)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["Salud"], summary="Estado del servicio")

@@ -24,9 +24,9 @@ públicos de cada proveedor y son la cifra oficial del estimador. PydanticAI tra
 (genai-prices): el 2026-12-04 daba las mismas cifras para los dos modelos.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol, TypeVar
+from typing import Literal, Protocol, TypeVar
 
 from pydantic import BaseModel
 
@@ -203,6 +203,14 @@ class CallUsage:
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class ChatTurn:
+    """Un mensaje previo del historial conversacional (agnóstico del SDK del proveedor)."""
+
+    role: Literal["user", "assistant"]
+    content: str
+
+
 class StructuredLLM(Protocol):
     """Una llamada al modelo con respuesta estructurada: lo único que necesitan los servicios."""
 
@@ -222,11 +230,13 @@ class StructuredLLM(Protocol):
         label: str,
         on_text: TextCallback | None = None,
         prompt_version: str = "",
+        history: Sequence[ChatTurn] = (),
     ) -> tuple[T, CallUsage]:
         """Pide la respuesta con el esquema `schema` y la devuelve validada, con su registro.
 
-        `label` nombra la llamada en el log y en las métricas, y `prompt_version` dice qué versión
-        del system prompt se usó. Con `on_text`, va pasando el texto acumulado a medida que llega, y
-        un texto vacío si la llamada vuelve a empezar.
+        `label` nombra la llamada en el log y en las métricas, `prompt_version` dice qué versión
+        del system prompt se usó y `history` aporta los turnos previos en sesiones multi-turno.
+        Con `on_text`, va pasando el texto acumulado a medida que llega, y un texto vacío si la
+        llamada vuelve a empezar.
         """
         ...

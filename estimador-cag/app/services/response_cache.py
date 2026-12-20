@@ -40,7 +40,7 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
@@ -49,7 +49,7 @@ from datetime import UTC, datetime, timedelta
 from pydantic import ValidationError
 
 from app.logging_config import log_event
-from app.services.llm_port import CallUsage, StructuredLLM, T, TextCallback
+from app.services.llm_port import CallUsage, ChatTurn, StructuredLLM, T, TextCallback
 from app.services.response_cache_port import CachedResponse, ResponseCache
 from app.services.tracing import current_estimation_id, fingerprint
 
@@ -111,10 +111,17 @@ class CachedLLM:
         label: str,
         on_text: TextCallback | None = None,
         prompt_version: str = "",
+        history: Sequence[ChatTurn] = (),
     ) -> tuple[T, CallUsage]:
-        if _skip.get():
+        if _skip.get() or history:
             return await self.llm.call(
-                system_prompt, user_message, schema, label=label, on_text=on_text, prompt_version=prompt_version
+                system_prompt,
+                user_message,
+                schema,
+                label=label,
+                on_text=on_text,
+                prompt_version=prompt_version,
+                history=history,
             )
         start = time.perf_counter()
         key = cache_key(system_prompt, user_message, schema, self.llm.identity)
