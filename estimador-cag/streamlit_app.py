@@ -260,10 +260,12 @@ def ensure_session(client: EstimatorClient) -> SessionDetailResponse:
 
 
 def reset_session(client: EstimatorClient) -> SessionDetailResponse:
-    """Política 3 (reset explícito): crea una nueva sesión limpia en el servidor."""
+    """Política 3 (reset explícito): crea una nueva sesión limpia y despeja la vista actual."""
     created = client.create_session()
     st.session_state.session_id = created.session_id
     st.session_state.session_last_response = None
+    # Cierra la estimación abierta en pantalla (sigue guardada en el historial) para partir limpio.
+    st.session_state.pop("shown", None)
     detail = client.get_session(created.session_id)
     st.session_state.session_detail = detail
     return detail
@@ -647,10 +649,10 @@ def show_multiturn_session(client: EstimatorClient, session_detail: SessionDetai
             "Refina una estimación en varios turnos sin perder hechos del proyecto (`project_metadata`) "
             "y adjunta documentos PDF, Word (DOCX), TXT o Markdown."
         )
-        with st.form("sesion-multiturno", clear_on_submit=True):
+        with st.form(f"sesion-multiturno-{session_detail.session_id}", clear_on_submit=True):
             turn_text = st.text_area(
                 "Mensaje o transcripción del turno",
-                key="session_transcript_input",
+                key=f"session_transcript_{session_detail.session_id}",
                 max_chars=200_000,
                 height=130,
                 placeholder="Describe el proyecto o indica cambios: equipo, tecnologías, restricciones u opciones descartadas…",
@@ -659,7 +661,7 @@ def show_multiturn_session(client: EstimatorClient, session_detail: SessionDetai
                 "Documentos adjuntos (PDF, DOCX, TXT, MD)",
                 type=["pdf", "docx", "txt", "md"],
                 accept_multiple_files=True,
-                key="session_files_input",
+                key=f"session_files_{session_detail.session_id}",
             )
             submitted = st.form_submit_button("Enviar turno a la sesión", type="primary")
         if submitted:

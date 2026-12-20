@@ -116,6 +116,12 @@ La estimación se va escribiendo en pantalla: el recuadro de estado muestra el r
 
 Todo queda guardado en el historial de la API. El selector «Estimaciones guardadas» abre cualquiera, también las de otra sesión o las que se hicieron con la API, y lo que se ve depende de su estado: si falta estimar, sus preguntas y preferencias; si está completa, los informes, con la transcripción, las respuestas, la versión del prompt (`prompt_version`) y las preferencias usadas en desplegables; y si falló, el error y un botón para reintentar desde donde falló.
 
+#### Sesión conversacional multi-turno y adjuntos (Sesión 5)
+
+Debajo del flujo guiado, la sección **Sesión conversacional multi-turno y adjuntos (PDF / Word)** permite refinar una estimación en varios turnos (`POST /sessions/{session_id}/estimate` con `multipart/form-data`), subir documentos complementarios (`.pdf`, `.docx`, `.txt`, `.md`) extraídos en local con guardrails, ver en el panel lateral cómo evoluciona `project_metadata` separado de la ventana deslizante (`N/6`), y reiniciar limpiamente con el botón **Nueva conversación**:
+
+![Demo de sesión multi-turno, adjunto PDF, memoria project_metadata y reset](docs/demo-sesion-5.gif)
+
 El panel lateral muestra lo que recibe el modelo, de solo lectura. Arriba están los tres system prompts renderizados desde las plantillas Jinja2 (el del inventario, el del plan y el corto que completa las horas que faltan), con su versión y su huella, y las tres estimaciones de referencia, tal como entran al prompt del plan. Los da `GET /api/v1/context`, que sale del mismo `app/prompts/loader.py` que usa el servicio, así que son exactamente los que se envían. Abajo están las métricas de la estimación abierta: el modelo y, para cada llamada y en total, los tokens de entrada y de salida y el tiempo, además del costo estimado. Los tokens de entrada incluyen el system prompt que se escribe en la caché del proveedor o se lee de ella, porque Anthropic los cuenta aparte, y sin ellos el inventario parecería tener 1,656 tokens de entrada cuando su system prompt solo ya tiene unos 7,900.
 
 La interfaz no importa ningún servicio: pide todo a la API con `api_client.py` y lee las respuestas con los esquemas de la API, que son el contrato. Por eso no necesita las claves, que solo lee el servidor. Antes de mandar la transcripción, la valida con las mismas reglas que la API, entre 50 y 200,000 caracteres, y explica los errores con el mensaje que da la API.

@@ -1,0 +1,65 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+6 0 obj
+<< /Length 2643 >>
+stream
+BT /F2 15 Tf 54 755 Td (ANEXO TECNICO Y RESTRICCIONES DEL PROYECTO) Tj ET
+BT /F2 11 Tf 54 735 Td (Retencion e Incorporacion de Conductores - Mezclas Arroyo Seco \(Proyecto Ficticio\)) Tj ET
+BT /F1 9 Tf 54 719 Td (Documento complementario enviado por TI y Legal tras la reunion de descubrimiento.) Tj ET
+BT /F2 12 Tf 54 697 Td (1. Stack Tecnologico y Arquitectura Preferida) Tj ET
+BT /F1 10 Tf 54 680 Td (- Backend en Python con FastAPI y base de datos PostgreSQL alojados en Google Cloud) Tj ET
+BT /F1 10 Tf 54 665 Td (Platform \(GCP\).) Tj ET
+BT /F1 10 Tf 54 650 Td (- Aplicacion web responsive en React, optimizada para celulares de conductores \(sin app) Tj ET
+BT /F1 10 Tf 54 635 Td (nativa\).) Tj ET
+BT /F1 10 Tf 54 620 Td (- Inicio de sesion unico \(SSO\) con Microsoft 365 / Entra ID para oficina y acceso por SMS) Tj ET
+BT /F1 10 Tf 54 605 Td (con Twilio para conductores.) Tj ET
+BT /F1 10 Tf 54 590 Td (- Integracion de solo lectura con la API de ADP Workforce Now \(altas, bajas, planta y) Tj ET
+BT /F1 10 Tf 54 575 Td (supervisor\).) Tj ET
+BT /F2 12 Tf 54 554 Td (2. Decisiones Confirmadas y Requisitos Adicionales) Tj ET
+BT /F1 10 Tf 54 537 Td (- Piloto en planta Riverside \(ACORDADO\): incluir acompanamiento presencial de 2 semanas y) Tj ET
+BT /F1 10 Tf 54 522 Td (capacitacion a despachadores.) Tj ET
+BT /F1 10 Tf 54 507 Td (- Cumplimiento CCPA/CPRA y DOT: conservar licencia comercial y tarjeta medica DOT por 3) Tj ET
+BT /F1 10 Tf 54 492 Td (anos tras la baja, cifradas en reposo.) Tj ET
+BT /F1 10 Tf 54 477 Td (- Exportacion ejecutiva mensual en CSV y PDF del costo de rotacion \(11,500 USD por) Tj ET
+BT /F1 10 Tf 54 462 Td (conductor\) para el comite financiero.) Tj ET
+BT /F2 12 Tf 54 441 Td (3. Restricciones de Equipo, Plazo y Presupuesto) Tj ET
+BT /F1 10 Tf 54 424 Td (- Tamano de equipo estimado para la ejecucion: 5 personas dedicadas.) Tj ET
+BT /F1 10 Tf 54 409 Td (- Presupuesto maximo aprobado por el comite de enero: 180,000 USD.) Tj ET
+BT /F1 10 Tf 54 394 Td (- Plazo objetivo ajustado a 4 meses para cubrir el lanzamiento y el piloto acompanado en) Tj ET
+BT /F1 10 Tf 54 379 Td (Riverside.) Tj ET
+BT /F2 12 Tf 54 358 Td (4. Opciones Descartadas \(Fuera de Alcance\)) Tj ET
+BT /F1 10 Tf 54 341 Td (- Se descarta expresamente el uso de Firebase y el desarrollo de app movil nativa) Tj ET
+BT /F1 10 Tf 54 326 Td (\(iOS/Android\).) Tj ET
+BT /F1 10 Tf 54 311 Td (- Fuera de alcance: integracion con el sistema de despacho, escritura en nomina ADP y chat) Tj ET
+BT /F1 10 Tf 54 296 Td (interno.) Tj ET
+BT /F1 9 Tf 54 273 Td (Contacto ficticio \(prueba guardrail PII\): ti@arroyoseco.example | +1 951-555-0199) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000321 00000 n 
+0000000396 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+3090
+%%EOF

@@ -425,9 +425,16 @@ def test_sesion_multiturno_crea_sesion_actualiza_memoria_y_resetea(services, mon
     assert "4 personas" in sidebar_text
     assert "React" in sidebar_text
 
-    # Pulsar "Nueva conversación" crea una sesión limpia con nuevo session_id
+    # Abrir también una estimación guardada para comprobar que "Nueva conversación" despeja la pantalla
+    test = review(test, name="Canteras")
+    assert test.session_state["shown"] is not None
+
+    # Pulsar "Nueva conversación" crea una sesión limpia, borra informes en pantalla y despeja `shown`
     next(b for b in test.sidebar.button if b.label == "Nueva conversación").click().run()
     assert not test.exception
     second_session_id = test.session_state["session_id"]
     assert second_session_id != first_session_id
+    assert test.session_state["shown"] is None
+    assert test.session_state["session_last_response"] is None
     assert any("Sin hechos establecidos todavía" in block.value for block in test.sidebar.markdown)
+    assert not any("Turno 1" in block.value for block in test.markdown)
