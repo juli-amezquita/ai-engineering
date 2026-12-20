@@ -58,12 +58,16 @@ REQUIRED = [
     "app/prompts/inventory/v1/user.j2",
     "app/prompts/missing_hours/v1/system.j2",
     "app/prompts/missing_hours/v1/user.j2",
+    "app/prompts/metadata/v1/system.j2",
+    "app/prompts/metadata/v1/user.j2",
     "app/context/__init__.py",
     "app/context/examples.py",
     "app/schemas/__init__.py",
     "app/schemas/estimation.py",
     "app/schemas/sessions.py",
     "app/services/sessions.py",
+    "app/services/attachments.py",
+    "app/services/metadata_updater.py",
 ]
 
 ENV_VARIABLES = [

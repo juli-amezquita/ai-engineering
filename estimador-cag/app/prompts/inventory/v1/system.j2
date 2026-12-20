@@ -60,3 +60,36 @@ No son preguntas para el cliente: aplícalas cuando la reunión no decide.
 <catalog>
 {{ catalog_text }}
 </catalog>
+{% if project_metadata and project_metadata.has_facts %}
+
+<project_metadata>
+Hechos establecidos en turnos anteriores de esta sesión. Trátalos como decisiones confirmadas salvo que el turno actual los revise explícitamente, y respeta siempre las opciones descartadas.
+{% if project_metadata.project_name %}
+- Nombre del proyecto: {{ project_metadata.project_name }}
+{% endif %}
+{% if project_metadata.assumed_team_size %}
+- Tamaño de equipo asumido: {{ project_metadata.assumed_team_size }} personas
+{% endif %}
+{% if project_metadata.mentioned_technologies %}
+- Tecnologías activas: {{ project_metadata.mentioned_technologies | join(", ") }}
+{% endif %}
+{% if project_metadata.agreed_scope %}
+- Alcance acordado:
+{% for item in project_metadata.agreed_scope %}
+  - {{ item }}
+{% endfor %}
+{% endif %}
+{% if project_metadata.explicit_constraints %}
+- Restricciones explícitas:
+{% for item in project_metadata.explicit_constraints %}
+  - {{ item }}
+{% endfor %}
+{% endif %}
+{% if project_metadata.rejected_options %}
+- Opciones descartadas (no las incluyas como acordadas):
+{% for item in project_metadata.rejected_options %}
+  - {{ item }}
+{% endfor %}
+{% endif %}
+</project_metadata>
+{% endif %}

@@ -42,6 +42,8 @@ from app.schemas.estimation import (
     EstimateRequest,
     OutputFormat,
 )
+from app.schemas.sessions import ProjectMetadata
+from app.services.attachments import ExtractedAttachment
 from app.services.draft_assembly import work_items
 from app.services.formatting import number, pct
 from app.services.scope_rules import CONVENTIONS
@@ -187,6 +189,7 @@ def render_estimation_system(
     *,
     version: str = DEFAULT_PROMPT_VERSION,
     examples: Sequence[ReferenceEstimation] = ESTIMATION_EXAMPLES,
+    project_metadata: ProjectMetadata | None = None,
 ) -> str:
     """Renderiza solo el system prompt del plan de estimación."""
     ensure_prompt_version("estimation", version)
@@ -198,6 +201,7 @@ def render_estimation_system(
         weekly_base_hours=WEEKLY_BASE_HOURS,
         detail_level=detail_level.value,
         output_format=output_format.value,
+        project_metadata=project_metadata,
     ).strip()
 
 
@@ -211,6 +215,8 @@ def render_estimation_prompt(
     detail_level: DetailLevel | None = None,
     output_format: OutputFormat | None = None,
     examples: Sequence[ReferenceEstimation] = ESTIMATION_EXAMPLES,
+    project_metadata: ProjectMetadata | None = None,
+    attached_documents: Sequence[ExtractedAttachment] = (),
 ) -> tuple[str, str]:
     """Renderiza `(system, user)` para el plan de estimación desde `app/prompts/estimation/<version>/`.
 
@@ -221,13 +227,18 @@ def render_estimation_prompt(
     resolved_detail = detail_level or (request.detail_level if request is not None else DetailLevel.MEDIUM)
     resolved_format = output_format or (request.output_format if request is not None else OutputFormat.PHASES_TABLE)
     system = render_estimation_system(
-        resolved_detail, resolved_format, version=version, examples=examples
+        resolved_detail,
+        resolved_format,
+        version=version,
+        examples=examples,
+        project_metadata=project_metadata,
     )
     user_template = _env.get_template(f"estimation/{version}/user.j2")
     user = user_template.render(
         transcription=transcription,
         inventory_text=inventory_text,
         scope_changes=scope_changes,
+        attached_documents=tuple(attached_documents),
     ).strip()
     log_event(
         logger,
@@ -237,11 +248,17 @@ def render_estimation_prompt(
         prompt_hash=fingerprint(system),
         detail_level=resolved_detail.value,
         output_format=resolved_format.value,
+        has_project_metadata=bool(project_metadata and project_metadata.has_facts),
+        attachments_count=len(attached_documents),
     )
     return system, user
 
 
-def render_inventory_system(version: str = DEFAULT_PROMPT_VERSION) -> str:
+def render_inventory_system(
+    version: str = DEFAULT_PROMPT_VERSION,
+    *,
+    project_metadata: ProjectMetadata | None = None,
+) -> str:
     """Renderiza solo el system prompt del inventario de alcance."""
     ensure_prompt_version("inventory", version)
     platforms = "; ".join(f"{key} ({name})" for key, name in PLATFORM_NAMES.items())
@@ -252,6 +269,7 @@ def render_inventory_system(version: str = DEFAULT_PROMPT_VERSION) -> str:
         checklist_items=list(CHECKLIST.values()),
         conventions=list(CONVENTIONS),
         catalog_text=_format_catalog(),
+        project_metadata=project_metadata,
     ).strip()
 
 
@@ -259,16 +277,50 @@ def render_inventory_prompt(
     transcription: str,
     scope_changes: str | None = None,
     version: str = DEFAULT_PROMPT_VERSION,
+    *,
+    project_metadata: ProjectMetadata | None = None,
+    attached_documents: Sequence[ExtractedAttachment] = (),
 ) -> tuple[str, str]:
     """Renderiza `(system, user)` para el inventario de alcance desde `app/prompts/inventory/<version>/`."""
     ensure_prompt_version("inventory", version)
-    system = render_inventory_system(version=version)
+    system = render_inventory_system(version=version, project_metadata=project_metadata)
     user_template = _env.get_template(f"inventory/{version}/user.j2")
-    user = user_template.render(transcription=transcription, scope_changes=scope_changes).strip()
+    user = user_template.render(
+        transcription=transcription,
+        scope_changes=scope_changes,
+        attached_documents=tuple(attached_documents),
+    ).strip()
     log_event(
         logger,
         "prompt.rendered",
         prompt="inventory",
+        version=version,
+        prompt_hash=fingerprint(system),
+        has_project_metadata=bool(project_metadata and project_metadata.has_facts),
+        attachments_count=len(attached_documents),
+    )
+    return system, user
+
+
+def render_metadata_prompt(
+    current_metadata: ProjectMetadata,
+    *,
+    user_turn: str,
+    assistant_summary: str,
+    version: str = DEFAULT_PROMPT_VERSION,
+) -> tuple[str, str]:
+    """Renderiza `(system, user)` ligero para el extractor LLM de `ProjectMetadata` (sin contexto CAG)."""
+    ensure_prompt_version("metadata", version)
+    system = _env.get_template(f"metadata/{version}/system.j2").render().strip()
+    user = _env.get_template(f"metadata/{version}/user.j2").render(
+        current_metadata_json=current_metadata.model_dump_json(indent=2),
+        user_turn=user_turn,
+        assistant_summary=assistant_summary,
+    ).strip()
+    log_event(
+        logger,
+        "prompt.rendered",
+        prompt="metadata",
         version=version,
         prompt_hash=fingerprint(system),
     )

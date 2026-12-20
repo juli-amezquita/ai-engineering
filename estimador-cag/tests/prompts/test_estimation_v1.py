@@ -209,7 +209,7 @@ def test_no_arithmetic_expressions_inside_jinja_templates():
     interpolation = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
     arithmetic = re.compile(r"[+\-*/%]")
     templates = list(PROMPTS_DIR.rglob("*.j2"))
-    assert len(templates) == 10
+    assert len(templates) == 12
     for path in templates:
         for expr in interpolation.findall(path.read_text(encoding="utf-8")):
             assert not arithmetic.search(expr), f"aritmética prohibida en {path.name}: {expr!r}"
