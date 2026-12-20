@@ -85,6 +85,10 @@ class Settings(BaseSettings):
     # Guardrails locales de entrada: política para PII (redactar localmente por defecto)
     PII_GUARDRAIL_MODE: PiiGuardrailMode = "redact"
 
+    # Sesiones conversacionales multi-turno: ventana deslizante y tiempo de vida por inactividad
+    SESSION_MAX_TURNS: int = Field(default=6, ge=1, le=50)
+    SESSION_TTL_HOURS: float = Field(default=24, gt=0)
+
     # Aplicación
     APP_ENV: Literal["development", "staging", "production"] = "development"
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "DEBUG"
@@ -134,6 +138,10 @@ class Settings(BaseSettings):
     @property
     def response_cache_ttl(self) -> timedelta:
         return timedelta(hours=self.RESPONSE_CACHE_TTL_HOURS)
+
+    @property
+    def session_ttl(self) -> timedelta:
+        return timedelta(hours=self.SESSION_TTL_HOURS)
 
     @property
     def database_url(self) -> str | None:

@@ -62,13 +62,15 @@ REQUIRED = [
     "app/context/examples.py",
     "app/schemas/__init__.py",
     "app/schemas/estimation.py",
+    "app/schemas/sessions.py",
+    "app/services/sessions.py",
 ]
 
 ENV_VARIABLES = [
     "LLM_MODEL", "LLM_FALLBACK_MODEL", "LLM_TIMEOUT_SECONDS", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
     "USE_VERTEX_AI", "GCP_PROJECT_ID", "GCP_LOCATION", "APP_ENV", "LOG_LEVEL",
     "DATABASE_URL", "RETENTION_DAYS", "TEST_DATABASE_URL", "RESPONSE_CACHE", "RESPONSE_CACHE_TTL_HOURS",
-    "PII_GUARDRAIL_MODE", "ESTIMATOR_API_URL",
+    "PII_GUARDRAIL_MODE", "SESSION_MAX_TURNS", "SESSION_TTL_HOURS", "ESTIMATOR_API_URL",
 ]
 
 
