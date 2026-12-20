@@ -216,11 +216,12 @@ def reconcile_metadata(
     used_llm: bool,
 ) -> ProjectMetadata:
     """Capa 3: fusiona fuentes, valida con Pydantic y aplica la Política 1 de olvido."""
-    # Nombre del proyecto: prioriza revisión explícita del extractor, luego pipeline, luego actual.
-    if used_llm and extracted.project_name and extracted.project_name != current.project_name:
+    # Nombre del proyecto: prioriza el nombre fijado o preservado por el extractor semántico, y si
+    # el usuario no dio uno explícito, adopta el del plan estructurado del pipeline.
+    if used_llm and extracted.project_name:
         project_name = extracted.project_name
     else:
-        project_name = pipeline.project_name or extracted.project_name or current.project_name
+        project_name = current.project_name or extracted.project_name or pipeline.project_name
 
     # Tamaño de equipo: el último valor explícito válido reemplaza al anterior.
     assumed_team_size = (

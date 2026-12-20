@@ -27,11 +27,12 @@ from app.schemas.sessions import (
     SessionEstimateResponse,
     SessionTurnOut,
 )
+from app.services import llm_service
 from app.services.attachments import ExtractedAttachment, RawAttachment, extract_attachments
 from app.services.estimation_service import estimate_from_draft
 from app.services.guardrails import DEFAULT_PII_MODE, PiiGuardrailMode, guard_input
 from app.services.llm_port import ChatTurn, StructuredLLM
-from app.services.llm_service import DraftResult, answered_by, get_llm
+from app.services.llm_service import DraftResult, answered_by
 from app.services.metadata_updater import update_project_metadata
 from app.services.plan_service import generate_draft_from_inventory
 from app.services.responses import estimate_response
@@ -204,7 +205,7 @@ async def run_session_turn(
             assistant_summary=assistant_summary,
             inventory=draft_result.inventory,
             draft=draft_result.draft,
-            llm=llm if llm is not None else get_llm(),
+            llm=llm if llm is not None else llm_service.get_llm(),
         )
 
         # Incluir la llamada del extractor de memoria en el registro de llamadas y costo del turno.
