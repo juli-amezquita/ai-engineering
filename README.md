@@ -12,7 +12,7 @@ Este es mi fork del repositorio del máster. Las ramas `main`, `session_N` y `se
 | 2 | Scaffolding FastAPI con arquitectura CAG | [`entregable-session-2`](../../tree/entregable-session-2) | 2026-11-22 | Entregado |
 | 3 | Wrappers de modelos y arquitectura de capas | [`entregable-session-3`](../../tree/entregable-session-3) | 2026-11-30 | Entregado |
 | 4 | Del chat a la interfaz de producto y plantillas Jinja2 | [`entregable-session-4`](../../tree/entregable-session-4) · [`pre-session-04`](../../tree/pre-session-04) | 2026-12-13 | Entregado |
-| 5 | Memoria conversacional y contexto enriquecido | [`entregable-session-5`](../../tree/entregable-session-5) · [`pre-session-05`](../../tree/pre-session-05) | 2026-12-20 | En curso |
+| 5 | Memoria conversacional y contexto enriquecido | [`entregable-session-5`](../../tree/entregable-session-5) · [`pre-session-05`](../../tree/pre-session-05) | 2026-12-20 | Entregado |
 
 ## Proyecto
 
