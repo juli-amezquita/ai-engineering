@@ -398,3 +398,36 @@ def test_sin_la_api_lo_dice_y_no_sigue(monkeypatch):
 
     assert "No encuentro la API del estimador en http://127.0.0.1:1" in test.error[0].value
     assert len(test.text_area) == 0
+
+
+def test_sesion_multiturno_crea_sesion_actualiza_memoria_y_resetea(services, monkeypatch):
+    from app.services import llm_service
+    from tests.test_session_integration import RecordingFakeLLM
+
+    fake_llm = RecordingFakeLLM()
+    monkeypatch.setattr(llm_service, "get_llm", lambda: fake_llm)
+
+    test = start()
+    assert not test.exception
+    first_session_id = test.session_state["session_id"]
+    assert first_session_id
+    assert any("Sin hechos establecidos todavía" in block.value for block in test.sidebar.markdown)
+
+    # Enviar un turno en el formulario de sesión multi-turno (segundo text_area de la página)
+    test.text_area[1].input(
+        "Proyecto Atlas: app de formación MSHA para tablets. Somos un equipo de 4 personas con React."
+    )
+    button(test, "Enviar turno a la sesión").click().run()
+    assert not test.exception
+
+    sidebar_text = "\n".join(block.value for block in test.sidebar.markdown)
+    assert "Proyecto Atlas" in sidebar_text
+    assert "4 personas" in sidebar_text
+    assert "React" in sidebar_text
+
+    # Pulsar "Nueva conversación" crea una sesión limpia con nuevo session_id
+    next(b for b in test.sidebar.button if b.label == "Nueva conversación").click().run()
+    assert not test.exception
+    second_session_id = test.session_state["session_id"]
+    assert second_session_id != first_session_id
+    assert any("Sin hechos establecidos todavía" in block.value for block in test.sidebar.markdown)

@@ -135,3 +135,33 @@ def test_the_api_address_comes_from_the_environment(monkeypatch, tmp_path):
     assert api_client.api_url() == "http://otra:9000"
     monkeypatch.setenv("ESTIMATOR_API_URL", "http://entorno:8001")
     assert api_client.api_url() == "http://entorno:8001"  # el entorno manda sobre el .env
+
+
+def test_session_client_creates_and_submits_multipart_with_attachments():
+    seen_requests: list[tuple[str, str, str]] = []
+
+    def handler(request: httpx2.Request):
+        seen_requests.append((request.method, request.url.path, request.headers.get("content-type", "")))
+        if request.method == "POST" and request.url.path == "/sessions":
+            return httpx2.Response(201, json={"session_id": "11111111-1111-4111-8111-111111111111"})
+        if request.method == "POST" and request.url.path.endswith("/estimate"):
+            body = request.read()
+            assert b"Proyecto Atlas" in body
+            assert b"anexo.pdf" in body
+            return httpx2.Response(400, json={"detail": "validación de prueba"})
+        return httpx2.Response(404, json={"detail": "no encontrado"})
+
+    client = client_answering(handler)
+    created = client.create_session()
+    assert created.session_id == "11111111-1111-4111-8111-111111111111"
+
+    with pytest.raises(ApiError) as raised:
+        client.estimate_in_session(
+            created.session_id,
+            "Proyecto Atlas: estimación inicial",
+            attachments=[("anexo.pdf", b"%PDF-1.4 fake", "application/pdf")],
+        )
+    assert raised.value.status_code == 400
+    assert seen_requests[0][:2] == ("POST", "/sessions")
+    assert seen_requests[1][:2] == ("POST", "/sessions/11111111-1111-4111-8111-111111111111/estimate")
+    assert "multipart/form-data" in seen_requests[1][2]

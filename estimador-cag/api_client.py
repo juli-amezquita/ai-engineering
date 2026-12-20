@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from app.schemas.context import ContextResponse
 from app.schemas.estimation import (
+    DEFAULT_PROMPT_VERSION,
     DetailLevel,
     EstimateResponse,
     EstimationDetail,
@@ -34,13 +35,18 @@ from app.schemas.estimation import (
     QuestionsResponse,
 )
 from app.schemas.health import HealthResponse
+from app.schemas.sessions import (
+    SessionCreateResponse,
+    SessionDetailResponse,
+    SessionEstimateResponse,
+)
 from app.schemas.stream import PROGRESS_EVENTS, ProgressEventOut, StreamErrorEvent
 
 DEFAULT_URL = "http://127.0.0.1:8000"
 ENV_FILE = Path(__file__).resolve().parent / ".env"
 # Para abrir la conexión bastan 5 segundos. Mientras dura un stream, la API manda un ping cada 15
 # segundos, así que 60 sin recibir nada ya es una conexión caída.
-TIMEOUT = httpx2.Timeout(60, connect=5)
+TIMEOUT = httpx2.Timeout(180, connect=5)
 
 ProgressCallback = Callable[[ProgressEventOut], None]
 R = TypeVar("R", bound=BaseModel)
@@ -117,6 +123,44 @@ class EstimatorClient:
         """Reintenta una que falló, desde donde falló. Sin streaming: no hay avance que mostrar."""
         response = self._send("POST", f"/api/v1/estimates/{estimation_id}/retry")
         return EstimateResponse.model_validate(response.json())
+
+    def create_session(self) -> SessionCreateResponse:
+        """Crea una sesión conversacional multi-turno vacía y devuelve su `session_id`."""
+        response = self._send("POST", "/sessions")
+        return SessionCreateResponse.model_validate(response.json())
+
+    def get_session(self, session_id: str) -> SessionDetailResponse:
+        """Devuelve la memoria (`project_metadata`) y el estado actual de la sesión."""
+        return SessionDetailResponse.model_validate(self._get(f"/sessions/{session_id}"))
+
+    def estimate_in_session(
+        self,
+        session_id: str,
+        transcript: str,
+        attachments: Sequence[tuple[str, bytes, str]] = (),
+        *,
+        detail_level: DetailLevel = DetailLevel.MEDIUM,
+        output_format: OutputFormat = OutputFormat.PHASES_TABLE,
+        prompt_version: str = DEFAULT_PROMPT_VERSION,
+    ) -> SessionEstimateResponse:
+        """Envía un turno (`multipart/form-data`) con transcripción y adjuntos opcionales."""
+        data = {
+            "transcript": transcript,
+            "detail_level": detail_level.value,
+            "output_format": output_format.value,
+            "prompt_version": prompt_version,
+        }
+        files = [
+            ("attachments", (filename, content, content_type))
+            for filename, content, content_type in attachments
+        ]
+        response = self._send(
+            "POST",
+            f"/sessions/{session_id}/estimate",
+            data=data,
+            files=files or None,
+        )
+        return SessionEstimateResponse.model_validate(response.json())
 
     def _get(self, path: str, **params: object) -> dict:
         return self._send("GET", path, params=params or None).json()

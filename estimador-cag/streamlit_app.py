@@ -45,6 +45,7 @@ from pydantic import ValidationError
 import api_client
 from api_client import ApiError, ApiUnavailableError, EstimatorClient
 from app.schemas.estimation import (
+    DEFAULT_PROMPT_VERSION,
     OTHER_OPTION,
     UNKNOWN_OPTION,
     CallOut,
@@ -56,6 +57,11 @@ from app.schemas.estimation import (
     QuestionsRequest,
     QuestionsResponse,
     ScopeQuestionOut,
+)
+from app.schemas.sessions import (
+    ProjectMetadata,
+    SessionDetailResponse,
+    SessionEstimateResponse,
 )
 from app.schemas.stream import (
     ProgressEventOut,
@@ -232,12 +238,83 @@ def show_metrics(area, calls: list[CallOut] | None) -> None:
         area.caption("Se guardó con una versión anterior de la API, sin el detalle de cada llamada.")
 
 
+def ensure_session(client: EstimatorClient) -> SessionDetailResponse:
+    """Crea una sesión conversacional al cargar la página si todavía no hay una en `session_state`."""
+    session_id = st.session_state.get("session_id")
+    if not session_id:
+        created = client.create_session()
+        session_id = created.session_id
+        st.session_state.session_id = session_id
+        st.session_state.session_last_response = None
+    try:
+        detail = client.get_session(session_id)
+    except ApiError as error:
+        if error.status_code not in (404, 410):
+            raise
+        created = client.create_session()
+        st.session_state.session_id = created.session_id
+        st.session_state.session_last_response = None
+        detail = client.get_session(created.session_id)
+    st.session_state.session_detail = detail
+    return detail
+
+
+def reset_session(client: EstimatorClient) -> SessionDetailResponse:
+    """Política 3 (reset explícito): crea una nueva sesión limpia en el servidor."""
+    created = client.create_session()
+    st.session_state.session_id = created.session_id
+    st.session_state.session_last_response = None
+    detail = client.get_session(created.session_id)
+    st.session_state.session_detail = detail
+    return detail
+
+
+def project_metadata_markdown(metadata: ProjectMetadata) -> str:
+    """Formatea `project_metadata` para inspección visual en el panel lateral."""
+    if not metadata.has_facts:
+        return "_Sin hechos establecidos todavía. Envía el primer turno para poblar la memoria._"
+    lines: list[str] = []
+    if metadata.project_name:
+        lines.append(f"- **Proyecto:** {metadata.project_name}")
+    if metadata.assumed_team_size is not None:
+        lines.append(f"- **Equipo asumido:** {metadata.assumed_team_size} personas")
+    if metadata.mentioned_technologies:
+        lines.append("- **Tecnologías:** " + ", ".join(metadata.mentioned_technologies))
+    if metadata.agreed_scope:
+        lines.append("- **Alcance acordado:** " + "; ".join(metadata.agreed_scope))
+    if metadata.explicit_constraints:
+        lines.append("- **Restricciones:** " + "; ".join(metadata.explicit_constraints))
+    if metadata.rejected_options:
+        lines.append("- **Opciones descartadas:** " + "; ".join(metadata.rejected_options))
+    return "\n".join(lines)
+
+
+def show_session_memory(area, detail: SessionDetailResponse) -> None:
+    """Muestra la memoria destilada (`project_metadata`) separada del contador de ventana."""
+    with area.container():
+        st.caption(
+            f"Sesión `{detail.session_id[:8]}…` · "
+            f"{detail.turn_count} turnos totales · "
+            f"ventana {detail.window_turns}/{detail.max_turns}"
+        )
+        st.markdown(markdown(project_metadata_markdown(detail.project_metadata)), unsafe_allow_html=True)
+
+
 def sidebar(client: EstimatorClient):
-    """El panel lateral: el contexto CAG que da la API, de solo lectura, y un lugar para las métricas."""
+    """El panel lateral: memoria de la sesión multi-turno, contexto CAG de solo lectura y métricas."""
     if "context" not in st.session_state:
         st.session_state.context = client.context()
     context = st.session_state.context
     with st.sidebar:
+        st.header("Memoria de la sesión")
+        st.caption(
+            "Hechos destilados (`project_metadata`) separados del historial con ventana deslizante."
+        )
+        memory_area = st.empty()
+        if st.button("Nueva conversación", key="new_conversation_btn", use_container_width=True):
+            reset_session(client)
+            st.rerun()
+        st.divider()
         st.header("Contexto CAG")
         st.caption("Lo que recibe el modelo en cada estimación, de solo lectura.")
         st.subheader("System prompts")
@@ -256,7 +333,8 @@ def sidebar(client: EstimatorClient):
             with st.expander(f"{n}. {example.title}"):
                 st.code(example.text, language=None, wrap_lines=True, height=400)
         st.subheader("Estimación abierta")
-        return st.empty()
+        metrics_area = st.empty()
+        return metrics_area, memory_area
 
 
 def markdown(text: str) -> str:
@@ -529,7 +607,89 @@ except ApiError:
     )
     st.stop()
 
-metrics_area = sidebar(client)
+def run_session_turn_ui(
+    client: EstimatorClient,
+    session_id: str,
+    transcript: str,
+    uploaded_files,
+) -> SessionEstimateResponse | None:
+    """Envía un turno con adjuntos opcionales a `POST /sessions/{session_id}/estimate`."""
+    cleaned = (transcript or "").strip()
+    if len(cleaned) < 10:
+        st.error("Escribe al menos 10 caracteres en el mensaje o transcripción del turno.")
+        return None
+    attachments = [
+        (file.name, file.getvalue(), file.type or "application/octet-stream")
+        for file in (uploaded_files or ())
+    ]
+    with st.spinner("Estimando turno en la sesión y actualizando la memoria del proyecto…"):
+        try:
+            response = client.estimate_in_session(
+                session_id,
+                cleaned,
+                attachments=attachments,
+                prompt_version=DEFAULT_PROMPT_VERSION,
+            )
+        except ApiError as error:
+            logger.warning("El turno de sesión falló: %s", error.status_code)
+            st.error(error_message(error))
+            return None
+    st.session_state.session_last_response = response
+    st.session_state.session_detail = client.get_session(session_id)
+    return response
+
+
+def show_multiturn_session(client: EstimatorClient, session_detail: SessionDetailResponse) -> SessionDetailResponse:
+    """Sección de sesión conversacional multi-turno con carga múltiple de PDF/Word."""
+    st.divider()
+    with st.expander("Sesión conversacional multi-turno y adjuntos (PDF / Word)", expanded=True):
+        st.caption(
+            "Refina una estimación en varios turnos sin perder hechos del proyecto (`project_metadata`) "
+            "y adjunta documentos PDF, Word (DOCX), TXT o Markdown."
+        )
+        with st.form("sesion-multiturno", clear_on_submit=True):
+            turn_text = st.text_area(
+                "Mensaje o transcripción del turno",
+                key="session_transcript_input",
+                max_chars=200_000,
+                height=130,
+                placeholder="Describe el proyecto o indica cambios: equipo, tecnologías, restricciones u opciones descartadas…",
+            )
+            uploaded = st.file_uploader(
+                "Documentos adjuntos (PDF, DOCX, TXT, MD)",
+                type=["pdf", "docx", "txt", "md"],
+                accept_multiple_files=True,
+                key="session_files_input",
+            )
+            submitted = st.form_submit_button("Enviar turno a la sesión", type="primary")
+        if submitted:
+            run_session_turn_ui(client, session_detail.session_id, turn_text, uploaded)
+            session_detail = st.session_state.session_detail
+
+        if session_detail.recent_turns:
+            st.caption(
+                f"Turnos en ventana deslizante: {session_detail.window_turns}/{session_detail.max_turns} "
+                f"(total acumulados: {session_detail.turn_count})"
+            )
+            for turn in session_detail.recent_turns:
+                attached_names = ", ".join(doc.filename for doc in turn.attachments)
+                suffix = f" · adjuntos: {attached_names}" if attached_names else ""
+                st.markdown(
+                    markdown(f"**Turno {turn.turn_number}**{suffix}\n\n- **Usuario:** {turn.user_summary}\n- **Estimador:** {turn.assistant_summary}"),
+                    unsafe_allow_html=True,
+                )
+
+        last_response: SessionEstimateResponse | None = st.session_state.get("session_last_response")
+        if last_response is not None and last_response.session_id == session_detail.session_id:
+            with st.expander(f"Informe interno del turno {last_response.turn_number} (confidencial)"):
+                st.markdown(markdown(last_response.result.estimation), unsafe_allow_html=True)
+            with st.expander(f"Propuesta al cliente del turno {last_response.turn_number}"):
+                st.markdown(markdown(last_response.result.client_proposal), unsafe_allow_html=True)
+    return session_detail
+
+
+metrics_area, memory_area = sidebar(client)
+session_detail = ensure_session(client)
 
 st.subheader("1. Transcripción")
 with st.form("transcripcion", clear_on_submit=True):
@@ -550,3 +710,6 @@ show_metrics(metrics_area, calls)
 if detail is not None:
     st.divider()
     show_estimation(client, detail)
+
+session_detail = show_multiturn_session(client, session_detail)
+show_session_memory(memory_area, session_detail)
